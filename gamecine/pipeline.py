@@ -71,8 +71,40 @@ class Pipeline:
 
     def render(self, session):
         log("render")
-        media = self.adapter.render(session)
-        log(f"rendered {len(media)} recordings")
+        if self.cfg["render"]["mode"] == "shots" and hasattr(self.adapter, "media_spans"):
+            media = self.adapter.render(session, self.plan_windows(session))
+            log(f"rendered {len(media)} shot windows")
+        else:
+            media = self.adapter.render(session)
+            log(f"rendered {len(media)} recordings")
+
+    def plan_windows(self, session):
+        """Which seconds of which recording to render: the director picks candidate shots from the
+        kill feed and camera logs alone, and only the best `render.window_candidates` of them (plus
+        `render.window_pad` seconds each side) are rendered. The edit then chooses among those."""
+        r, ai = self.cfg["render"], self.cfg["director"]["ai"]
+        spans = self.adapter.media_spans(session)
+        media = {mid: (None, dur, True) for mid, (st, dur) in spans.items()}
+        cands = Director(self.cfg).candidates(self.adapter.events(session), self.adapter.cameras(session), media)
+        k = max(int(r["window_candidates"]), int(ai["max_candidates"]) if ai["enabled"] else 0)
+        top = sorted(cands, key=lambda s: -s.score)[:k]
+        pad, wins = float(r["window_pad"]), {}
+        for s in top:
+            wins.setdefault(s.media_id, []).append((max(0.0, s.src_in - pad), min(spans[s.media_id][1], s.src_out + pad)))
+        merged = {}
+        for mid, ws in wins.items():
+            out = []
+            for a, b in sorted(ws):
+                if out and a <= out[-1][1] + 1.0:
+                    out[-1] = (out[-1][0], max(out[-1][1], b))
+                else:
+                    out.append((a, b))
+            merged[mid] = out
+        total = sum(dur for _, dur in spans.values())
+        chosen = sum(b - a for ws in merged.values() for a, b in ws)
+        log(f"plan: {len(cands)} candidate shots; rendering the best {len(top)}: {chosen:.0f} s of {total:.0f} s recorded "
+            f"({100 * chosen / max(total, 1):.0f}%) in {sum(len(w) for w in merged.values())} windows")
+        return merged
 
     def edit(self, session):
         cfg, E = self.cfg, self.cfg["edit"]
@@ -83,7 +115,18 @@ class Pipeline:
             if f.endswith(".mp4"):
                 p = session.path("render", f)
                 media[f[:-4]] = (p, duration(p), has_audio(p))
-        log(f"edit: {len(events)} events, {len(tracks)} cameras, {len(media)} recordings")
+        segp = session.path("render", "segments.json")
+        if os.path.exists(segp):  # rendered as shot windows: each window is its own clip on the camera's timeline
+            segs = json.load(open(segp))
+            for tr in tracks:
+                new = []
+                for st, mid in tr.media:
+                    if mid in segs:
+                        new += [(st + sg["a"], sg["id"]) for sg in segs[mid] if sg["id"] in media]
+                    else:
+                        new.append((st, mid))
+                tr.media = sorted(new)
+        log(f"edit: {len(events)} events, {len(tracks)} cameras, {len(media)} clips")
         rerank = None
         if cfg["director"]["ai"]["enabled"]:
             from . import ai_director

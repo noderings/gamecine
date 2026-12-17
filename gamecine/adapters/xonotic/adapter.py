@@ -223,6 +223,7 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
         t0 = time.time()
         connect_at = [None] * n      # last connect attempt; servers limit connects per address, so one camera at a time
         end_at = None                # the capture ends `seconds` after the first camera starts watching
+        last_map = 0.0               # when the last map change was seen
 
         def send(i, text):
             open(os.path.join(self.userdir, "cams", f"cam{i + 1}", "data", f"director_cam{i + 1}.cfg"), "w").write(text)
@@ -246,10 +247,19 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                 text = open(lf, encoding="utf-8", errors="replace").read()
                 chunk, pos[i] = text[pos[i]:], len(text)
                 if "Auto-recording to" in chunk and not stopped[i]:
+                    if rec_at[i] and live_cam[i]:
+                        # a new recording while watching = the server changed map: every spectator is back in
+                        # free observer mode and the scores start again
+                        if now - last_map > 5:
+                            director.new_map()
+                            last_map = now
+                            print(f"  map change: cameras pick their players again", flush=True)
+                        director.reset(i)
                     rec_at[i] = rec_at[i] or now
                 if any(x in chunk for x in ("Connection timed out", "Quake Error", "Host_Error", "Server disconnected")) and rec_at[i] and not stopped[i]:
                     print(f"  cam{i + 1}: lost the server, reconnecting", flush=True)
                     rec_at[i], live_cam[i], connect_at[i] = None, False, None
+                    director.reset(i)
                 director.unwatchable[i] |= {m.strip() for m in re.findall(r"Can't spectate (.+)", feed.ANSI.sub("", chunk))}
                 if rec_at[i] and not live_cam[i] and not stopped[i] and now - rec_at[i] >= (a["join_delay_seconds"] if end_at is None else 8):
                     send(i, "capstart\n")
@@ -341,8 +351,7 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                  "cl_capturevideo_ogg 1", "cl_capturevideo_ogg_theora_quality 63", "cl_capturevideo_ogg_vorbis_quality 6",
                  "cl_autodemo 0", "cl_allow_uid2name 0", "showfps 0", "bgmvolume 0",
                  f"volume {1 if au['game_sound'] else 0}", "snd_speed 48000", "snd_channels 2",
-                 # wall-clock stamps in the render log: render_seconds() measures each render from them
-                 "timestamps 1", 'timeformat "[%H:%M:%S] "']
+                 "timestamps 0"]  # console stamps would show on screen with the render machine's clock
         lines += PRESETS[self.host.graphics(r["graphics"])]
         lines += [f"r_motionblur {r['motion_blur']}"]
         lines += ["chase_active 1", f"chase_back {r['chase_distance']}", f"chase_up {r['chase_height']}"] if r["camera"] == "chase" else ["chase_active 0"]
@@ -350,11 +359,41 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
             lines += ["viewsize 120", "crosshair 0"]
         return "// gamecine render settings\n" + "\n".join(lines) + "\n", fps
 
-    def render(self, session):
+    def media_spans(self, session):
+        """Each recording's (start, length) on the capture clock, from the camera logs alone (before any render):
+        a recording runs until the camera's next recording, its CAPTURE_STOPPED or the last line of its log."""
+        spans = {}
+        for cam in session.meta["cameras"]:
+            starts, last, stop = [], None, None
+            for line in open(self._log(session, cam), encoding="utf-8", errors="replace"):
+                line = feed.ANSI.sub("", line).rstrip()
+                t = feed.clock(line)
+                if t is None:
+                    continue
+                last = t
+                s = feed.TS.sub("", line)
+                m = re.match(r"Auto-recording to (.+)\.dem\.", s)
+                if m:
+                    starts.append((t, m.group(1)))
+                if s.startswith("CAPTURE_STOPPED"):
+                    stop = t
+            for k, (t, demo) in enumerate(starts):
+                end = starts[k + 1][0] if k + 1 < len(starts) else (stop or last or t)
+                if os.path.exists(os.path.join(self.data, demo + ".dem")):
+                    spans[demo] = (t, max(0.0, float(end - t) - 6.0))  # the demo stops a few seconds before the log shows
+        return spans
+
+    def render(self, session, windows=None):
+        """Render the recordings. windows=None: every recording in full (Theora, slow).
+        windows={demo: [(a, b), ...]} (seconds from the recording's start): only those windows, each
+        captured as raw video and encoded with the host's encoder while the game goes on. The demo is
+        fast-forwarded between windows with drawing off. Writes render/<demo>__wN.mp4 and render/segments.json."""
         text, fps = self._render_cfg()
         open(os.path.join(self.data, "gamecine_render.cfg"), "w").write(text)
         r = self.cfg["render"]
         parallel = r["parallel"] if r["parallel"] != "auto" else (3 if self.host.software_render else 1)
+        if windows is not None:
+            return self._render_windows(session, windows, fps, parallel)
         jobs = []
         for tr in self.cameras(session):
             for _, demo in tr.media:
@@ -370,22 +409,136 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                 print(f"  render {demo}: {self.host.graphics(r['graphics'])} {r['width']}x{r['height']} @ {fps} fps", flush=True)
                 # sys_usenoclockbutbenchmark: run on a simulated clock, as fast as the machine can draw.
                 # Without it -capturedemo is paced to wall-clock time: a fast GPU renders no faster than real time.
-                running.append((demo, self._start(["+set", "sys_usenoclockbutbenchmark", "1", "+exec", "gamecine_render.cfg", "+set", "cl_capturevideo_nameformat", demo + "_",
-                                                   "-capturedemo", demo], session.path("render", demo + ".log"),
-                                                  r["width"], r["height"], sound=self.cfg["audio"]["game_sound"], instance=f"r{len(running)}{demo[-12:]}")))
+                running.append((demo, time.time(), self._start(["+set", "sys_usenoclockbutbenchmark", "1", "+exec", "gamecine_render.cfg", "+set", "cl_capturevideo_nameformat", demo + "_",
+                                                               "-capturedemo", demo], session.path("render", demo + ".log"),
+                                                              r["width"], r["height"], sound=self.cfg["audio"]["game_sound"], instance=f"r{len(running)}{demo[-12:]}")))
             time.sleep(2)
             for item in list(running):
-                if item[1].poll() is not None:
+                if item[2].poll() is not None:
                     running.remove(item)
+                    self._write_seconds(session, item[0], time.time() - item[1])
                     self._finish_render(session, item[0], vdir)
         out = {}
         for f in glob.glob(session.path("render", "*.mp4")):
             out[os.path.splitext(os.path.basename(f))[0]] = f
         return out
 
+    def _seek_script(self, wins, prefix):
+        """Console script: wait for the demo to load, then for each window fast-forward to 3 s before it
+        (slowmo 40, nothing drawn, no sound), play the last 3 s normally so effects settle, capture the
+        window, and quit after the last one. Timing uses the demo clock (`time` in rpn)."""
+        L = ["// gamecine: render only these windows of the demo",
+             "set gc_loaded 0", "set gc_s 0",
+             'alias gc_w "set gc_loaded 0; cl_cmd rpn /gc_loaded 1 def; gc_w2"', 'alias gc_w2 "gc_w_$gc_loaded"',
+             'alias gc_w_0 "defer 0.02 gc_w"', 'alias gc_w_1 "cl_cmd rpn /gc_t0 time def; echo GC_LOADED; gc_start_1"',
+             'alias gc_fast "set gc_s 2; cl_cmd rpn /gc_s time gc_pre ge def; gc_fast2"', 'alias gc_fast2 "gc_fast_$gc_s"',
+             'alias gc_fast_0 "defer 0 gc_fast"', 'alias gc_fast_1 "slowmo 1; r_render 1; snd_startnonloopingsounds 1; gc_slow"',
+             'alias gc_slow "set gc_s 2; cl_cmd rpn /gc_s time gc_a ge def; gc_slow2"', 'alias gc_slow2 "gc_slow_$gc_s"',
+             'alias gc_slow_0 "defer 0 gc_slow"',
+             'alias gc_slow_1 "cl_capturevideo_nameformat $gc_name; cl_capturevideo 1; echo GC_REC $gc_k; gc_rec"',
+             'alias gc_rec "set gc_s 2; cl_cmd rpn /gc_s time gc_b ge def; gc_rec2"', 'alias gc_rec2 "gc_rec_$gc_s"',
+             'alias gc_rec_0 "defer 0 gc_rec"', 'alias gc_rec_1 "cl_capturevideo 0; echo GC_DONE $gc_k; gc_next"',
+             'alias gc_end "echo GC_ALL_DONE; defer 1 quit"',
+             # gc_s stays 2 when the demo clock cannot be read: the demo has ended
+             'alias gc_fast_2 "echo GC_DEMO_ENDED; gc_end"', 'alias gc_slow_2 "echo GC_DEMO_ENDED; gc_end"',
+             'alias gc_rec_2 "cl_capturevideo 0; echo GC_DEMO_ENDED; gc_end"']
+        for k, (a, b) in enumerate(wins, 1):
+            nxt = f"gc_start_{k + 1}" if k < len(wins) else "gc_end"
+            L.append(f'alias gc_start_{k} "set gc_k {k}; cl_cmd rpn /gc_pre gc_t0 {max(0.0, a - 3):.2f} add def; '
+                     f'cl_cmd rpn /gc_a gc_t0 {a:.2f} add def; cl_cmd rpn /gc_b gc_t0 {b:.2f} add def; '
+                     f'set gc_name {prefix}{k}_; alias gc_next {nxt}; slowmo 40; r_render 0; snd_startnonloopingsounds 0; gc_fast"')
+        return "\n".join(L) + "\n"
+
+    def _render_windows(self, session, windows, fps, parallel):
+        import threading
+        r = self.cfg["render"]
+        vdir = os.path.join(self.data, "video")
+        os.makedirs(vdir, exist_ok=True)
+        segs_path = session.path("render", "segments.json")
+        segments = json.load(open(segs_path)) if os.path.exists(segs_path) else {}
+        q = self.host.video_encoder(self.cfg["edit"]["encoder"], "high")
+        encoders = []
+
+        def encode(raw, out):
+            subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", raw] + q +
+                           ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", out], check=True)
+            os.remove(raw)
+
+        jobs = []
+        for demo, wins in windows.items():
+            wins = sorted(wins)
+            done = {s["id"] for s in segments.get(demo, []) if os.path.exists(session.path("render", s["id"] + ".mp4"))}
+            if wins and len(done) < len(wins):
+                jobs.append((demo, wins))
+                segments[demo] = []
+        running = []
+        while jobs or running:
+            while jobs and len(running) < parallel:
+                demo, wins = jobs.pop(0)
+                prefix = demo + "__w"
+                for old in glob.glob(os.path.join(vdir, prefix + "*")):
+                    os.remove(old)
+                script = f"gc_seek_{re.sub(r'[^A-Za-z0-9_]', '', demo[-40:])}.cfg"
+                open(os.path.join(self.data, script), "w").write(self._seek_script(wins, prefix))
+                secs = sum(b - a for a, b in wins)
+                print(f"  render {demo}: {len(wins)} windows, {secs:.0f} s, {self.host.graphics(r['graphics'])} "
+                      f"{r['width']}x{r['height']} @ {fps} fps", flush=True)
+                lf = session.path("render", demo + ".log")
+                p = self._start(["+set", "sys_usenoclockbutbenchmark", "1", "+exec", "gamecine_render.cfg",
+                                 "+set", "cl_capturevideo_ogg", "0", "+exec", script, "+playdemo", demo, "+gc_w"],
+                                lf, r["width"], r["height"], sound=self.cfg["audio"]["game_sound"], instance=f"w{len(running)}{demo[-12:]}")
+                running.append({"demo": demo, "wins": wins, "prefix": prefix, "p": p, "t0": time.time(), "log": lf, "pos": 0, "seen": time.time()})
+                segments[demo] = [{"id": f"{prefix}{k}", "a": round(a, 2), "b": round(b, 2)} for k, (a, b) in enumerate(wins, 1)]
+            time.sleep(1)
+            for job in list(running):
+                text = open(job["log"], encoding="utf-8", errors="replace").read()
+                marks = text.count("GC_") + text.count("Finishing capture")
+                if marks != job["pos"]:
+                    job["pos"], job["seen"] = marks, time.time()
+                finished = job["p"].poll() is not None
+                # no window started or finished for 5 minutes: stuck (a long window at 4K takes about 2)
+                if not finished and time.time() - job["seen"] > 300:
+                    print(f"  render {job['demo']}: no progress for 5 minutes, stopping", flush=True)
+                    job["p"].terminate()
+                    job["p"].wait()
+                    finished = True
+                # encode every window whose capture is closed (the game prints "Finishing capture" for it)
+                for m in re.finditer(r"Finishing capture of video/(\S+?)\.avi", text):
+                    name = m.group(1)
+                    raw = os.path.join(vdir, name + ".avi")
+                    seg = re.sub(r"_\d+$", "", name)
+                    out = session.path("render", seg + ".mp4")
+                    if os.path.exists(raw) and not any(e[0] == raw for e in encoders):
+                        th = threading.Thread(target=encode, args=(raw, out), daemon=True)
+                        th.start()
+                        encoders.append((raw, th))
+                if finished:
+                    running.remove(job)
+                    for e in encoders:
+                        e[1].join()
+                    self._write_seconds(session, job["demo"], time.time() - job["t0"])
+                    got = [s for s in segments[job["demo"]] if os.path.exists(session.path("render", s["id"] + ".mp4"))]
+                    print(f"  render {job['demo']}: {len(got)}/{len(job['wins'])} windows in {time.time() - job['t0']:.0f} s", flush=True)
+                    if os.path.exists(os.path.join(self.data, job["demo"] + ".dem")):
+                        shutil.copy2(os.path.join(self.data, job["demo"] + ".dem"), session.path("raw", job["demo"] + ".dem"))
+            json.dump(segments, open(segs_path, "w"), indent=2)
+        for e in encoders:
+            e[1].join()
+        json.dump(segments, open(segs_path, "w"), indent=2)
+        return {s["id"]: session.path("render", s["id"] + ".mp4") for v in segments.values() for s in v
+                if os.path.exists(session.path("render", s["id"] + ".mp4"))}
+
+    def _write_seconds(self, session, demo, seconds):
+        json.dump({"seconds": round(seconds, 1)}, open(session.path("render", demo + ".time.json"), "w"))
+
     def render_seconds(self, session):
-        """Compute time of each recording's render, from the first and last timestamp in its render log."""
+        """Wall time of each recording's render: measured by render() (render/<demo>.time.json), or for
+        older sessions from the first and last timestamp in its render log."""
         out = {}
+        for f in glob.glob(session.path("render", "*.time.json")):
+            out[os.path.basename(f)[:-len(".time.json")]] = json.load(open(f))["seconds"]
+        if out:
+            return out
         for lf in glob.glob(session.path("render", "*.log")):
             stamps = [feed.clock(feed.ANSI.sub("", l)) for l in open(lf, encoding="utf-8", errors="replace")]
             stamps = [t for t in stamps if t is not None]

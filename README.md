@@ -79,7 +79,7 @@ discover ─► capture ─► render ─► direct ─► edit ─► export
 |---|---|---|
 | discover | Picks a match: the busiest public server, or `capture.target` | adapter `discover()` |
 | capture | N spectator cameras join. A live director moves each camera to the player its role wants (action, leader, streak, second). Each camera records a replay and the timestamped kill feed. | adapter `capture()`, [live.py](gamecine/live.py) |
-| render | Each replay is rendered frame by frame at a fixed fps (smooth on any machine), with game sound and the graphics preset; at double fps when slow motion is on | adapter `render()` |
+| render | The director picks candidate shots from the logs; only those windows of each replay are rendered, frame by frame at a fixed fps (smooth on any machine), with game sound and the graphics preset; at double fps when slow motion is on. `render.mode=full` renders every replay whole | adapter `render()`, `Pipeline.plan_windows()` |
 | direct | Events are scored. Moments are built around them. Each moment gets the camera that was on the player who made it; shots are kept between a minimum and maximum length, picked best-first up to the target length, then put back in match order. Random slow motion is added on strong moments. | [director.py](gamecine/director.py) |
 | edit | Each shot is scaled, gets player and kill overlays, and slow motion with audio slowed by the same factor (in sync). Intro card, shots and outro scoreboard are joined with crossfade transitions; the music bed is mixed under the game sound, ducked when the game is loud. | [editor.py](gamecine/editor.py) |
 | export | Tags per shot, the cut index, events as JSONL, MP4 chapters and metadata, OpenTimelineIO timeline | [exports.py](gamecine/exports.py) |

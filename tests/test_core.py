@@ -60,6 +60,23 @@ class LiveTest(unittest.TestCase):
         self.assertFalse(d.step(now=1005.0))   # held
         self.assertTrue(d.step(now=1013.0))
 
+    def test_reset_resends_same_player(self):
+        # after a map change the game frees the camera; the same leader must be followed again at once
+        d = live.LiveDirector(["leader"], 12)
+        d.feed(feed.parse(LOG))
+        first = d.step(now=1000.0)
+        self.assertTrue(first)
+        self.assertFalse(d.step(now=1001.0))
+        d.reset(0)
+        self.assertEqual(d.step(now=1002.0), first)
+
+    def test_refresh_repeats_unchanged_choice(self):
+        d = live.LiveDirector(["leader"], 12, refresh_seconds=20)
+        d.feed(feed.parse(LOG))
+        first = d.step(now=1000.0)
+        self.assertFalse(d.step(now=1015.0))
+        self.assertEqual(d.step(now=1021.0), first)   # same player, sent again
+
 
 class DirectorTest(unittest.TestCase):
     def test_score(self):

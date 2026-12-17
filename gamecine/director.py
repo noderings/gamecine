@@ -83,7 +83,7 @@ class Director:
         peak = max(win["events"], key=lambda e: e.score)
         for actor, _ in actors.most_common():
             for tr in tracks:
-                m = tr.media_at(win["a"]) or tr.media_at(peak.t)
+                m = tr.media_at(peak.t) or tr.media_at(win["a"])
                 if tr.following_at(peak.t) == actor and m and m[1] in media:
                     return tr, actor, m, peak
         if not self.d["require_camera_on_actor"]:

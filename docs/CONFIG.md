@@ -30,6 +30,17 @@ are an error, so a typo is not silently ignored.
 | `motion_blur` | 0.3 | 0 turns it off |
 | `hide_hud` | false | hide HUD and crosshair |
 | `parallel` | `auto` | renders at once (auto: 3 in software, 1 on GPU) |
+| `mode` | `shots` | `shots`: render only the windows the director may use; `full`: render every recording whole |
+| `window_candidates` | 30 | `shots` mode: how many of the best candidate shots get rendered |
+| `window_pad` | 1.5 | `shots` mode: seconds rendered before and after each candidate |
+
+In `shots` mode the director first picks candidate shots from the kill feed and
+camera logs alone. Only the best `window_candidates` are rendered: the game
+fast-forwards the replay to each window with drawing off, captures it as raw
+video and the host's encoder (VideoToolbox, NVENC...) compresses it while the
+game goes on. On a busy 10-minute match this is about 15% of what was recorded.
+`full` mode encodes with Theora inside the game, which is the slow part on a Mac
+(the game runs under Rosetta); use it only to keep complete camera recordings.
 
 The `max` preset adds bounced light (global illumination), real-time
 shadow maps, 4x MSAA, FXAA, HDR eye adaptation and post-processing.
@@ -67,6 +78,18 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `slowmo.seconds` | 1.6 | length of the slowed part, around the peak |
 | `slowmo.audio_pitch` | `keep` | `keep` (same pitch, slower) or `drop` (deeper, like tape) |
 | `slowmo.seed` | 7 | same seed, same choices |
+
+AI director (all local, nothing sent to a cloud API):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ai.enabled` | false | a local vision model looks at frames of each candidate shot and rescores it |
+| `ai.host` | `http://127.0.0.1:11434` | the Ollama server; started with `ollama serve` if nothing answers |
+| `ai.model` | `qwen3-vl:8b` | any Ollama vision model; pulled on first use |
+| `ai.weight` | 1.0 | how much the visual score moves the rule score |
+| `ai.max_candidates` | 24 | candidates shown to the model (the best by rule score) |
+| `ai.frames_per_shot` | 3 | start, key moment, end |
+| `ai.timeout_seconds` | 180 | per shot; a shot that times out keeps its rule score, halved |
 
 ## edit
 

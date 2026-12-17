@@ -26,7 +26,10 @@
     "chase_height": 36,
     "motion_blur": 0.3,
     "hide_hud": false,
-    "parallel": "auto"
+    "parallel": "auto",
+    "mode": "shots",
+    "window_candidates": 30,
+    "window_pad": 1.5
   },
   "audio": {
     "game_sound": true,

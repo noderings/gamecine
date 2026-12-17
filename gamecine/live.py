@@ -17,14 +17,16 @@ from . import events as ev
 
 
 class LiveDirector:
-    def __init__(self, roles, hold_seconds):
+    def __init__(self, roles, hold_seconds, refresh_seconds=20):
         self.roles = list(roles)
         self.hold = float(hold_seconds)
+        self.refresh = float(refresh_seconds)  # repeat the current choice this often: a missed command must not leave a camera loose
         self.kills, self.streak = Counter(), Counter()
         self.active = Counter()   # anyone seen in a fight recently, so spare cameras have someone else to watch
         self.last_scorer = None
         self.current = [None] * len(self.roles)
         self.since = [0.0] * len(self.roles)
+        self.sent = [0.0] * len(self.roles)
         self.unwatchable = [set() for _ in self.roles]
 
     def feed(self, events):
@@ -64,17 +66,35 @@ class LiveDirector:
         c += [p for p, _ in self.active.most_common()]
         return [p for p in c if p and p not in self.unwatchable[i]]
 
+    def reset(self, i):
+        """Camera i lost its player (map change, reconnect): the game put it back in free observer mode."""
+        self.current[i], self.since[i], self.sent[i] = None, 0.0, 0.0
+
+    def new_map(self):
+        """A new match starts: scores and streaks start from zero."""
+        self.kills.clear()
+        self.streak.clear()
+        self.last_scorer = None
+        for i in range(len(self.roles)):
+            self.reset(i)
+
     def step(self, now=None):
         """Returns [(camera index, player)] for cameras that should switch now."""
         now = time.time() if now is None else now
         moves = []
         for i in range(len(self.roles)):
             if now - self.since[i] < self.hold:
+                if self.current[i] and now - self.sent[i] >= self.refresh:
+                    self.sent[i] = now
+                    moves.append((i, self.current[i]))
                 continue
             taken = {c for j, c in enumerate(self.current) if j != i and c}
             cands = self.candidates(i)
             want = next((c for c in cands if c not in taken), cands[0] if cands else None)
             if want and want != self.current[i]:
-                self.current[i], self.since[i] = want, now
+                self.current[i], self.since[i], self.sent[i] = want, now, now
+                moves.append((i, want))
+            elif want and now - self.sent[i] >= self.refresh:
+                self.sent[i] = now
                 moves.append((i, want))
         return moves

@@ -29,6 +29,8 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "compa
 
 def _render_key(cfg):
     keyed = {"render": cfg["render"], "game_sound": cfg["audio"]["game_sound"], "slowmo": cfg["director"]["slowmo"]["enabled"]}
+    if cfg["render"]["mode"] == "shots":  # which windows get rendered depends on the director's settings too
+        keyed["director"] = {k: v for k, v in cfg["director"].items() if k != "ai"}
     return hashlib.sha1(json.dumps(keyed, sort_keys=True).encode()).hexdigest()[:10]
 
 
