@@ -1,0 +1,125 @@
+{
+  "game": "xonotic",
+  "paths": {
+    "out_dir": "~/gamecine/sessions",
+    "music_dir": "auto"
+  },
+  "capture": {
+    "target": "auto",
+    "seconds": 300,
+    "cameras": 3,
+    "roles": [
+      "action",
+      "leader",
+      "streak",
+      "second"
+    ],
+    "hold_seconds": 12
+  },
+  "render": {
+    "graphics": "auto",
+    "width": 1920,
+    "height": 1080,
+    "fps": 60,
+    "camera": "chase",
+    "chase_distance": 110,
+    "chase_height": 36,
+    "motion_blur": 0.3,
+    "hide_hud": false,
+    "parallel": "auto"
+  },
+  "audio": {
+    "game_sound": true,
+    "game_volume": 1.0,
+    "music": true,
+    "music_track": "random",
+    "music_volume": 0.45,
+    "music_volume_with_game": 0.28,
+    "duck_music_under_game": true
+  },
+  "director": {
+    "target_seconds": 90,
+    "pre_seconds": 4.0,
+    "post_seconds": 3.0,
+    "merge_gap_seconds": 2.5,
+    "min_shot_seconds": 5.0,
+    "max_shot_seconds": 10.0,
+    "require_camera_on_actor": true,
+    "weights": {
+      "player-killed-player": 1,
+      "player-drew-first-blood": 2,
+      "player-made-multikill": 3,
+      "multikill_level": 1,
+      "ended_spree_per_frag": 0.5,
+      "player-captured-flag": 4,
+      "player-took-flag": 1,
+      "player-returned-flag": 1,
+      "camera_on_actor_bonus": 1
+    },
+    "slowmo": {
+      "enabled": true,
+      "chance": 0.35,
+      "min_score": 3,
+      "factor": 0.5,
+      "seconds": 1.6,
+      "audio_pitch": "keep",
+      "seed": 7
+    },
+    "ai": {
+      "enabled": false,
+      "host": "http://127.0.0.1:11434",
+      "model": "qwen3-vl:8b",
+      "timeout_seconds": 180,
+      "weight": 1.0,
+      "max_candidates": 24,
+      "frames_per_shot": 3
+    }
+  },
+  "edit": {
+    "transition": "mixed",
+    "transition_seconds": 0.6,
+    "kill_overlay": true,
+    "camera_label": true,
+    "intro_card": true,
+    "intro_seconds": 3.5,
+    "outro_scoreboard": true,
+    "outro_seconds": 6.0,
+    "music_credit": true,
+    "encoder": "auto",
+    "quality": "high",
+    "upscale": {
+      "enabled": false,
+      "scale": 2,
+      "model": "realesr-animevideov3"
+    },
+    "interpolate": {
+      "enabled": false,
+      "factor": 2,
+      "model": "rife-v4.6"
+    }
+  },
+  "export": {
+    "shot_sidecar_json": true,
+    "mp4_metadata": true,
+    "chapters": true,
+    "events_jsonl": true,
+    "otio": true,
+    "keep_shot_files": false
+  },
+  "adapters": {
+    "xonotic": {
+      "game_dir": "auto",
+      "userdir": "auto",
+      "server_list_url": "https://xonotic.lifeisabug.com/endpoint/json",
+      "excluded_modes": [
+        "CTS",
+        "RACE",
+        "COOP"
+      ],
+      "name_prefix": "replay-cam",
+      "capture_width": 480,
+      "capture_height": 270,
+      "join_delay_seconds": 30
+    }
+  }
+}

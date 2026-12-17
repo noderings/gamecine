@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gamecine render comparison</title>
+<meta name="claude:search" content="Side-by-side comparison of one game match rendered several ways: CPU vs GPU, resolutions, lighting presets, native 4K vs AI upscaling, native 60 fps vs AI frame interpolation, rule-based vs AI director. Shows each video, synced playback, an A/B wipe and measured render times.">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0c1519;--panel:#13222a;--line:#24404b;--ink:#eef5f7;--dim:#9db4bc;--hot:#ff5a3c;--blue:#3cc4ff;--gold:#ffd23c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Chakra Petch",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(30px,4.6vw,48px)}h2{font-size:clamp(22px,3vw,30px);margin-bottom:12px}h3{font-size:18px}
+.band{padding-block:clamp(24px,4vw,48px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.sub{color:var(--dim);max-width:72ch;margin:10px 0 0}
+.stage{position:relative;margin-top:20px;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+.stage video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.stage #vb{clip-path:inset(0 0 0 50%)}
+.stage .lab{position:absolute;top:10px;padding:4px 10px;background:#000a;border-radius:6px;font-size:14px}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+select,button{font:600 15px Inter,sans-serif;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:0 12px}
+button{cursor:pointer}button.go{background:var(--hot);border-color:var(--hot);color:#140400}
+input[type=range]{flex:1 1 200px;accent-color:var(--hot);min-height:44px}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.card video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.card .b{padding:12px 14px}
+.card p{margin:6px 0 10px;color:var(--dim);font-size:15px}
+.stats{display:flex;flex-wrap:wrap;gap:6px}
+.stats span{font-size:13px;background:#0c1519;border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+.err{color:var(--hot)}
+.bars{display:grid;gap:8px}
+.row{display:grid;grid-template-columns:minmax(0,14em) minmax(0,1fr) 6em;gap:10px;align-items:center;font-size:15px}
+.track{height:14px;background:#0c1519;border-radius:7px;overflow:hidden}
+.fill{height:100%;background:var(--blue);border-radius:7px}
+.fill.cpu{background:var(--hot)}
+.row b{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 5em}.row .track{grid-column:1/-1;order:3}}
+.note{color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<section class="band"><div class="wrap">
+  <h1 id="title">Same match, rendered different ways</h1>
+  <p class="sub" id="sub">Every video below comes from the same recorded replays. Only the setting named on each card changes, so any difference you see comes from that setting.</p>
+  <div class="stage" id="stage">
+    <video id="va" muted playsinline preload="metadata"></video>
+    <video id="vb" muted playsinline preload="metadata"></video>
+    <span class="lab" style="left:10px" id="la"></span><span class="lab" style="right:10px" id="lb"></span>
+  </div>
+  <div class="ctl">
+    <label for="sa" class="note">Left</label><select id="sa"></select>
+    <label for="sb" class="note">Right</label><select id="sb"></select>
+    <button class="go" id="play">Play both</button>
+    <label for="wipe" class="note">Wipe</label><input type="range" id="wipe" min="0" max="100" value="50">
+  </div>
+  <p class="note">Drag the wipe to move the split between the two videos. Good pairs: native 4K vs AI upscale, 1080p60 max vs AI 30 to 60 fps, baseline vs 1080p60 max.</p>
+</div></section>
+
+<section class="band" style="background:#0f1c22"><div class="wrap">
+  <h2>What each option cost to render</h2>
+  <p class="sub">Compute time (render of every camera recording, plus edit and AI steps) for one minute of finished video, measured on the machine that made it. Shared renders count once; red bars ran without a GPU.</p>
+  <div class="bars" id="bars"></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <div class="ctl" style="margin:0 0 14px"><button id="all">Play all together</button><button id="stop">Pause all</button></div>
+  <div class="grid" id="grid"></div>
+</div></section>
+
+<section class="band" style="background:#0f1c22"><div class="wrap">
+  <h2>About ray tracing</h2>
+  <p class="sub">The Xonotic engine (DarkPlaces) has no ray tracing. Its best lighting is the max preset: bounced light computed on a grid, real-time shadow maps and HDR. Real ray-traced footage would need a game whose engine has it, for example a Source 2 or Unreal game, through its own adapter.</p>
+</div></section>
+
+<script>
+{
+const R = /*RESULTS_JSON*/null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const V = R.variants.filter(v => v.video);
+const m = R.match || {};
+document.getElementById("title").textContent = `${m.name || R.session}: same match, rendered ${V.length} ways`;
+const secs = t => t == null ? "" : t >= 90 ? `${(t / 60).toFixed(1)} min` : `${Math.round(t)} s`;
+const cost = v => { const t = v.timings || {}; const rend = t.render_compute ?? t.render ?? 0; const work = (t.render_shared ? 0 : rend) + (t.edit || 0) + (t.ai_post || 0); return v.seconds ? work / (v.seconds / 60) : null; };
+
+document.getElementById("grid").innerHTML = R.variants.map(v => `
+  <article class="card">
+    ${v.video ? `<video controls muted playsinline preload="metadata" src="${esc(v.video)}"></video>` : ""}
+    <div class="b"><h3>${esc(v.label)}</h3><p>${esc(v.what)}</p>
+      ${v.error ? `<p class="err">Failed: ${esc(v.error)}</p>` : ""}
+      <div class="stats">${v.width ? `<span>${v.width}x${v.height}</span><span>${v.fps} fps</span><span>${v.seconds} s</span><span>${v.mb} MB</span>` : ""}
+        ${v.graphics ? `<span>${esc(v.graphics)} graphics</span>` : ""}
+        ${((v.timings || {}).render_compute ?? (v.timings || {}).render) != null ? `<span>render ${secs(v.timings.render_compute ?? v.timings.render)}${v.timings.render_shared ? " (shared)" : ""}</span>` : ""}
+        ${(v.timings || {}).edit != null ? `<span>edit ${secs(v.timings.edit)}</span>` : ""}
+        ${(v.timings || {}).ai_post != null ? `<span>AI ${secs(v.timings.ai_post)}</span>` : ""}
+        ${v.host && v.host.gpus ? `<span>${esc(v.host.gpus.length ? v.host.gpus[0] : "CPU only")}</span>` : ""}</div>
+      ${(v.shots || []).some(s => s.ai) ? `<p>AI titles: ${v.shots.filter(s => s.ai).map(s => esc(s.ai.title)).join(" · ")}</p>` : ""}
+    </div>
+  </article>`).join("");
+
+const costs = R.variants.map(v => [v, cost(v)]).filter(([, c]) => c != null);
+const top = Math.max(1, ...costs.map(([, c]) => c));
+document.getElementById("bars").innerHTML = costs.map(([v, c]) => `
+  <div class="row"><span>${esc(v.label)}</span><div class="track"><div class="fill ${(v.host && v.host.software_render) ? "cpu" : ""}" style="width:${(c / top * 100).toFixed(1)}%"></div></div><b>${secs(c)}</b></div>`).join("") ||
+  `<p class="note">No timings yet.</p>`;
+
+const sa = document.getElementById("sa"), sb = document.getElementById("sb");
+const opts = V.map((v, i) => `<option value="${i}">${esc(v.label)}</option>`).join("");
+sa.innerHTML = opts; sb.innerHTML = opts;
+const pick = n => V.findIndex(v => v.name === n);
+const first = (...names) => { for (const n of names) { const i = pick(n); if (i >= 0) return i; } return -1; };
+sa.value = Math.max(0, first("gpu_4k60_max", "server_cpu"));
+sb.value = Math.max(0, first("ai_upscale_4k", "gpu_1080p60_max", "gpu_same"), V.length > 1 && first("ai_upscale_4k", "gpu_1080p60_max", "gpu_same") < 0 ? 1 : 0);
+const va = document.getElementById("va"), vb = document.getElementById("vb");
+const load = () => {
+  const a = V[sa.value], b = V[sb.value]; if (!a || !b) return;
+  va.src = a.video; vb.src = b.video;
+  document.getElementById("la").textContent = a.label; document.getElementById("lb").textContent = b.label;
+};
+sa.addEventListener("change", load); sb.addEventListener("change", load); load();
+document.getElementById("wipe").addEventListener("input", e => { vb.style.clipPath = `inset(0 0 0 ${e.target.value}%)`; });
+const both = async () => {
+  vb.currentTime = va.currentTime;
+  try { if (va.paused) { await Promise.all([va.play(), vb.play()]); } else { va.pause(); vb.pause(); } } catch (e) {}
+};
+document.getElementById("play").addEventListener("click", both);
+va.addEventListener("timeupdate", () => { if (Math.abs(vb.currentTime - va.currentTime) > 0.15) vb.currentTime = va.currentTime; });
+const cards = () => [...document.querySelectorAll(".card video")];
+document.getElementById("all").addEventListener("click", () => cards().forEach(v => { v.currentTime = 0; v.play().catch(() => {}); }));
+document.getElementById("stop").addEventListener("click", () => cards().forEach(v => v.pause()));
+}
+</script>
+</body>
+</html>

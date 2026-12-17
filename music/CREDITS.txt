@@ -1,0 +1,10 @@
+Music by Kevin MacLeod (incompetech.com), licensed under Creative Commons:
+By Attribution 4.0 License, http://creativecommons.org/licenses/by/4.0/
+
+- "Metalmania"
+- "Burn The World Waltz"
+- "Aggressor"
+
+CC BY 4.0 allows any use, commercial included, with this credit. The
+pipeline burns "Music: <title> by Kevin MacLeod (incompetech.com), CC BY 4.0"
+into the last seconds of every video that uses a track.
