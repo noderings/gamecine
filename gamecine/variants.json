@@ -9,9 +9,9 @@
 
   {"name": "gpu_4k60_max", "label": "Native 4K60, max lighting", "what": "The engine renders every frame at 3840x2160. Compare with the AI upscale below.", "set": {"render.graphics": "max", "render.width": 3840, "render.height": 2160, "render.fps": 60}},
 
-  {"name": "cinematic", "label": "Cinematic cut", "what": "1080p60 max lighting plus a film look: no HUD, closer chase camera, stronger motion blur, longer and calmer shots.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.hide_hud": true, "render.chase_distance": 80, "render.chase_height": 24, "render.motion_blur": 0.5, "director.min_shot_seconds": 6, "director.max_shot_seconds": 12, "edit.transition_seconds": 0.8}},
+  {"name": "cinematic", "label": "Cinematic cut", "what": "1080p60 max lighting plus a film look: no HUD, close chase camera, stronger motion blur, longer and calmer shots.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.hide_hud": true, "render.chase_distance": 80, "render.chase_height": 24, "render.camera": "chase", "render.motion_blur": 0.5, "director.min_shot_seconds": 15, "director.max_shot_seconds": 30, "edit.transition_seconds": 0.8}},
 
-  {"name": "first_person", "label": "First-person camera", "what": "Same as 1080p60 max, but seen through the followed player's eyes instead of from behind.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.camera": "eyes"}},
+  {"name": "chase", "label": "Chase camera", "what": "Same as 1080p60 max, but seen from behind the followed player instead of through their eyes.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.camera": "chase"}},
 
   {"name": "ai_upscale_4k", "label": "AI upscale to 4K", "what": "The 1080p60 max cut, upscaled 2x by Real-ESRGAN on the GPU. Compare with native 4K: is AI upscaling a cheaper path to 4K?", "from": "gpu_1080p60_max", "set": {"edit.upscale.enabled": true}},
 

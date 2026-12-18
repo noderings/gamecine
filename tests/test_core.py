@@ -99,6 +99,17 @@ class DirectorTest(unittest.TestCase):
             self.assertGreaterEqual(s.duration, 2)
             self.assertTrue(all(s.following in (e.actor, e.target) for e in s.events))
         self.assertEqual(shots, sorted(shots, key=lambda s: s.t_in))
+        # a shot never runs across the camera's switch from Alice to Dave
+        switch = feed.clock("[20:00:55]")
+        for s in shots:
+            self.assertFalse(s.t_in < switch < s.t_out, (s.following, s.t_in, s.t_out))
+
+    def test_follow_span_and_new_map(self):
+        tr = CameraTrack(1, "action", follows=[(10, "A"), (20, "A"), (30, "B"), (50, None), (55, "B")])
+        self.assertEqual(tr.follow_span(25), (10, 30))
+        self.assertEqual(tr.follow_span(40), (30, 50))
+        self.assertIsNone(tr.following_at(52))  # after a map change nobody is followed until re-confirmed
+        self.assertEqual(tr.follow_span(60), (55, float("inf")))
 
 
 if __name__ == "__main__":

@@ -115,7 +115,8 @@ class Director:
             if b - a > d["max_shot_seconds"]:
                 a = max(a, peak.t - d["max_shot_seconds"] * 0.6)
                 b = a + d["max_shot_seconds"]
-            a, b = max(a, mstart), min(b, mstart + dur)
+            fs, fe = tr.follow_span(peak.t)  # never across a switch to another player
+            a, b = max(a, mstart, fs), min(b, mstart + dur, fe)
             if b - a < 2:
                 continue
             bonus = d["weights"].get("camera_on_actor_bonus", 0) if tr.following_at(peak.t) == actor else 0

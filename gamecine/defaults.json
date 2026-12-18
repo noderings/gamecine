@@ -14,14 +14,14 @@
       "streak",
       "second"
     ],
-    "hold_seconds": 12
+    "hold_seconds": 30
   },
   "render": {
     "graphics": "auto",
     "width": 1920,
     "height": 1080,
     "fps": 60,
-    "camera": "chase",
+    "camera": "eyes",
     "chase_distance": 110,
     "chase_height": 36,
     "motion_blur": 0.3,
@@ -35,18 +35,18 @@
     "game_sound": true,
     "game_volume": 1.0,
     "music": true,
-    "music_track": "random",
+    "music_track": "metal",
     "music_volume": 0.45,
     "music_volume_with_game": 0.28,
     "duck_music_under_game": true
   },
   "director": {
     "target_seconds": 90,
-    "pre_seconds": 4.0,
-    "post_seconds": 3.0,
-    "merge_gap_seconds": 2.5,
-    "min_shot_seconds": 5.0,
-    "max_shot_seconds": 10.0,
+    "pre_seconds": 5.0,
+    "post_seconds": 4.0,
+    "merge_gap_seconds": 8.0,
+    "min_shot_seconds": 12.0,
+    "max_shot_seconds": 25.0,
     "require_camera_on_actor": true,
     "weights": {
       "player-killed-player": 1,

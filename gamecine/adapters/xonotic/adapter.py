@@ -324,13 +324,14 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                 m = re.match(r"Auto-recording to (.+)\.dem\.", s)
                 if m:
                     tr.media.append((t, m.group(1)))
+                    tr.follows.append((t, None))  # new map: the game put the camera back in free observer mode
                 m = re.match(r"DIRECTOR_\S* following (.+?)\s*$", s)
                 if m:
                     tr.follows.append((t, m.group(1)))
                 m = re.match(r"Can't spectate (.+?)\s*$", s)
                 if m:
                     failed.append((t, m.group(1)))
-            tr.follows = [(t, p) for t, p in tr.follows if not any(p == fp and 0 <= ft - t <= 3 for ft, fp in failed)]
+            tr.follows = [(t, p) for t, p in tr.follows if p is None or not any(p == fp and 0 <= ft - t <= 3 for ft, fp in failed)]
             tracks.append(tr)
         return tracks
 
@@ -351,7 +352,8 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                  "cl_capturevideo_ogg 1", "cl_capturevideo_ogg_theora_quality 63", "cl_capturevideo_ogg_vorbis_quality 6",
                  "cl_autodemo 0", "cl_allow_uid2name 0", "showfps 0", "bgmvolume 0",
                  f"volume {1 if au['game_sound'] else 0}", "snd_speed 48000", "snd_channels 2",
-                 "timestamps 0"]  # console stamps would show on screen with the render machine's clock
+                 "timestamps 0",  # console stamps would show on screen with the render machine's clock
+                 "cl_deathscoreboard 0"]  # the game shows the full scoreboard while the followed player is dead
         lines += PRESETS[self.host.graphics(r["graphics"])]
         lines += [f"r_motionblur {r['motion_blur']}"]
         lines += ["chase_active 1", f"chase_back {r['chase_distance']}", f"chase_up {r['chase_height']}"] if r["camera"] == "chase" else ["chase_active 0"]
@@ -364,7 +366,7 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
         a recording runs until the camera's next recording, its CAPTURE_STOPPED or the last line of its log."""
         spans = {}
         for cam in session.meta["cameras"]:
-            starts, last, stop = [], None, None
+            starts, last, stop, ends = [], None, None, []
             for line in open(self._log(session, cam), encoding="utf-8", errors="replace"):
                 line = feed.ANSI.sub("", line).rstrip()
                 t = feed.clock(line)
@@ -377,10 +379,15 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                     starts.append((t, m.group(1)))
                 if s.startswith("CAPTURE_STOPPED"):
                     stop = t
+                if "cl_hook_gameintermission" in s:  # the match is over: from here the screen shows the final scoreboard
+                    ends.append(t)
             for k, (t, demo) in enumerate(starts):
                 end = starts[k + 1][0] if k + 1 < len(starts) else (stop or last or t)
+                over = [e for e in ends if t < e < end]
+                # until the match ends; else the demo stops a few seconds before the log shows
+                length = (over[0] - t - 1.0) if over else (end - t - 6.0)
                 if os.path.exists(os.path.join(self.data, demo + ".dem")):
-                    spans[demo] = (t, max(0.0, float(end - t) - 6.0))  # the demo stops a few seconds before the log shows
+                    spans[demo] = (t, max(0.0, float(length)))
         return spans
 
     def render(self, session, windows=None):

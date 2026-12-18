@@ -17,7 +17,7 @@ are an error, so a typo is not silently ignored.
 | `seconds` | 300 | how long to watch |
 | `cameras` | 3 | spectator cameras (each follows a different player) |
 | `roles` | action, leader, streak, second | role of camera 1, 2, ... |
-| `hold_seconds` | 12 | a camera stays on its player at least this long |
+| `hold_seconds` | 30 | a camera stays on its player at least this long |
 
 ## render
 
@@ -25,7 +25,7 @@ are an error, so a typo is not silently ignored.
 |---|---|---|
 | `graphics` | `auto` | `low` `high` `ultra` `max`; auto = max with a GPU, high without |
 | `width` `height` `fps` | 1920 1080 60 | output size and frame rate |
-| `camera` | `chase` | `chase` (third person behind the player) or `eyes` (first person) |
+| `camera` | `eyes` | `eyes` (first person: what the player saw) or `chase` (third person behind the player) |
 | `chase_distance` `chase_height` | 110 36 | chase camera position |
 | `motion_blur` | 0.3 | 0 turns it off |
 | `hide_hud` | false | hide HUD and crosshair |
@@ -53,7 +53,7 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `game_sound` | true | keep the game's sound |
 | `game_volume` | 1.0 | |
 | `music` | true | add a music bed |
-| `music_track` | `random` | `random`, a title, a file name or a genre from music/tracks.json |
+| `music_track` | `metal` | `random`, a title, a file name or a genre from music/tracks.json (a random track of it) |
 | `music_volume` | 0.45 | music volume without game sound |
 | `music_volume_with_game` | 0.28 | music volume under game sound |
 | `duck_music_under_game` | true | lower the music when the game is loud |
@@ -63,9 +63,9 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | Key | Default | Meaning |
 |---|---|---|
 | `target_seconds` | 90 | length of the cut, without intro and outro |
-| `pre_seconds` `post_seconds` | 4 3 | shown before and after each event |
-| `merge_gap_seconds` | 2.5 | one player's events closer than this are one moment |
-| `min_shot_seconds` `max_shot_seconds` | 5 10 | shot length limits (calm pacing) |
+| `pre_seconds` `post_seconds` | 5 4 | shown before and after each event |
+| `merge_gap_seconds` | 8 | one player's events closer than this are one shot, so a run of action stays on that player |
+| `min_shot_seconds` `max_shot_seconds` | 12 25 | shot length limits: long enough to follow what a player does |
 | `require_camera_on_actor` | true | only show a moment if a camera was on the player who made it |
 | `weights.<event type>` | see defaults | score per event type |
 | `weights.multikill_level` | 1 | extra per level (TRIPLE, RAGE, MASSACRE, ...) |

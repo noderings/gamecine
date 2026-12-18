@@ -18,9 +18,13 @@ def pick(cfg, seed):
     want = a["music_track"]
     if want == "random":
         return random.Random(seed).choice(tracks)
+    w = want.lower()
     for t in tracks:
-        if want.lower() in (t["title"].lower(), os.path.basename(t["file"]).lower(), t.get("genre", "").lower()):
+        if w in (t["title"].lower(), os.path.basename(t["file"]).lower()):
             return t
+    genre = [t for t in tracks if t.get("genre", "").lower() == w]  # a genre: any track of it
+    if genre:
+        return random.Random(seed).choice(genre)
     raise SystemExit(f"music_track '{want}' not in {lib}")
 
 

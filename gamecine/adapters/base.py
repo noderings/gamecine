@@ -44,6 +44,18 @@ class CameraTrack:
                 cur = p
         return cur
 
+    def follow_span(self, t):
+        """(start, end) of the stretch around t in which the camera stayed on the same player."""
+        start, end, cur = float("-inf"), float("inf"), None
+        for st, p in self.follows:
+            if st <= t:
+                if p != cur:
+                    start, cur = st, p
+            elif p != cur:
+                end = st
+                break
+        return start, end
+
     def media_at(self, t) -> Optional[Tuple[float, str]]:
         cur = None
         for st, m in self.media:

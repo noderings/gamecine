@@ -23,26 +23,36 @@ import time
 import urllib.error
 import urllib.request
 
+# Concrete yes/no questions about the picture. Asked for a 0-10 "how good is it", a small model
+# read the kill feed text and gave nearly every shot 8 ("Triple Frag Triumph"); checks it can see work.
 PROMPT = (
-    "You are the editor of a cinematic highlight video of a multiplayer first-person shooter match. "
-    "Below are {n} frames from one candidate shot (start, the key moment, end). The game log says: {log}. "
-    "The camera follows the player {player}. "
-    "Judge how well the shot works on screen: is the action visible and readable, is the followed player in frame, "
-    "is the camera well placed, is the screen free of menus or scoreboards, is it dramatic. "
-    "Score 0 to 10 (10 = a shot you would open the video with, 0 = unusable). "
-    "Give the shot a short title of at most 6 words for its chapter, based on what is visible and the log, "
-    "and a reason of at most 20 words. Answer only with the JSON."
+    "These are {n} frames, in order, from one shot of a first-person shooter match video. "
+    "Answer each question about what is visible in the frames, not about any text on screen.\n"
+    "player_visible: is a player character clearly visible in the middle of the picture in most frames?\n"
+    "action_visible: do the frames show fighting (shots, explosions, projectiles, an enemy nearby)?\n"
+    "screen_covered: does a scoreboard, table, menu or large text panel cover much of the picture in any frame?\n"
+    "camera_lost: does any frame look at empty sky, a wall up close or a black/void area instead of the arena?\n"
+    "Then give a title of at most 5 words describing what happens."
 )
 
 SCHEMA = {
     "type": "object",
     "properties": {
-        "score": {"type": "number"},
-        "title": {"type": "string", "maxLength": 60},
-        "reason": {"type": "string", "maxLength": 200},
+        "player_visible": {"type": "boolean"},
+        "action_visible": {"type": "boolean"},
+        "screen_covered": {"type": "boolean"},
+        "camera_lost": {"type": "boolean"},
+        "title": {"type": "string", "maxLength": 50},
     },
-    "required": ["score", "title", "reason"],
+    "required": ["player_visible", "action_visible", "screen_covered", "camera_lost", "title"],
 }
+
+
+def visual_score(v):
+    """0-10 from the checks: a covered screen or a lost camera makes the shot near-unusable."""
+    if v.get("screen_covered") or v.get("camera_lost"):
+        return 1.0
+    return 4.0 + 3.0 * bool(v.get("player_visible")) + 3.0 * bool(v.get("action_visible"))
 
 
 def _frame(video, t, out):
@@ -115,21 +125,21 @@ def rerank(shots, cfg, workdir):
     t0 = time.time()
     looked = []
     for k, s in enumerate(pool):
-        events = "; ".join(e.text() for e in s.events if e.text()) or "no logged event"
         marks = [0.2, (s.peak.t - s.t_in) / max(s.duration, 0.1), 0.85][:n_frames]
         try:
             images = [_frame(s.video, s.src_in + max(0.05, min(0.95, m)) * s.duration, os.path.join(workdir, f"ai_c{k}_{j}.jpg"))
                       for j, m in enumerate(marks)]
-            v = ask(host, model, PROMPT.format(n=len(images), log=events, player=s.following), images, int(a["timeout_seconds"]))
+            v = ask(host, model, PROMPT.format(n=len(images)), images, int(a["timeout_seconds"]))
         except Exception as e:
             print(f"  AI director: shot c{k} skipped ({type(e).__name__}: {e})", flush=True)
             continue
-        visual = max(0.0, min(10.0, float(v.get("score", 0))))
-        s.ai = {"score": visual, "title": str(v.get("title", ""))[:60], "reason": str(v.get("reason", ""))[:200],
+        visual = visual_score(v)
+        checks = [k for k in ("player_visible", "action_visible", "screen_covered", "camera_lost") if v.get(k)]
+        s.ai = {"score": visual, "title": str(v.get("title", ""))[:60], "reason": ", ".join(checks) or "nothing visible",
                 "rule_score": s.score, "model": model}
         s.score = s.score * (1 - a["weight"] * 0.5) + s.score * a["weight"] * (visual / 10)
         looked.append(s)
-        print(f"    c{k:02d} {visual:4.1f}  {s.ai['title']}", flush=True)
+        print(f"    c{k:02d} {visual:4.1f}  {s.ai['title']}  [{s.ai['reason']}]", flush=True)
     print(f"  AI director: {len(looked)}/{len(pool)} shots judged in {time.time() - t0:.0f} s", flush=True)
     for s in shots:
         if s not in looked:

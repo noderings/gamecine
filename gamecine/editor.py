@@ -31,6 +31,12 @@ def has_audio(path):
     return bool(out.strip())
 
 
+def printable(text):
+    """Drop emoji and other pictographs: the overlay font has none and would draw boxes."""
+    out = "".join(ch for ch in text if not (0x1F000 <= ord(ch) <= 0x1FAFF or 0xFE00 <= ord(ch) <= 0xFE0F or ord(ch) == 0x200D))
+    return out.replace("  ", " ") if out != text else out
+
+
 def _font():
     return next((f for f in FONTS if os.path.exists(f)), None)
 
@@ -63,7 +69,7 @@ class Editor:
 
     def _txt(self, name, text):
         p = os.path.join(self.work, name)
-        open(p, "w", encoding="utf-8").write(text)
+        open(p, "w", encoding="utf-8").write(printable(text))
         return p
 
     # ------------------------------------------------------------ shots
