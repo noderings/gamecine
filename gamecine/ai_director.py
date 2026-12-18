@@ -31,15 +31,15 @@ PROMPT = (
     "is the camera well placed, is the screen free of menus or scoreboards, is it dramatic. "
     "Score 0 to 10 (10 = a shot you would open the video with, 0 = unusable). "
     "Give the shot a short title of at most 6 words for its chapter, based on what is visible and the log, "
-    "and one sentence explaining the score."
+    "and a reason of at most 20 words. Answer only with the JSON."
 )
 
 SCHEMA = {
     "type": "object",
     "properties": {
         "score": {"type": "number"},
-        "title": {"type": "string"},
-        "reason": {"type": "string"},
+        "title": {"type": "string", "maxLength": 60},
+        "reason": {"type": "string", "maxLength": 200},
     },
     "required": ["score", "title", "reason"],
 }
@@ -47,7 +47,7 @@ SCHEMA = {
 
 def _frame(video, t, out):
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{max(0, t):.2f}", "-i", video,
-                    "-frames:v", "1", "-vf", "scale=768:-2", "-q:v", "4", out], check=True)
+                    "-frames:v", "1", "-vf", "scale=512:-2", "-q:v", "4", out], check=True)
     with open(out, "rb") as f:
         return base64.standard_b64encode(f.read()).decode()
 
@@ -92,7 +92,8 @@ def ask(host, model, prompt, images, timeout):
         "stream": False,
         "think": False,
         "keep_alive": "5m",
-        "options": {"temperature": 0, "num_ctx": 8192},
+        # a short JSON answer; the cap stops the rare answer that never ends (greedy decoding can loop)
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": 200, "repeat_penalty": 1.1},
     }, timeout=timeout)
     return json.loads(r["message"]["content"])
 

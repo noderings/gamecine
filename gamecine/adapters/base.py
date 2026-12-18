@@ -15,7 +15,6 @@ from typing import Dict, List, Optional, Tuple
 @dataclass
 class Capabilities:
     offline_render: bool        # replays a recording frame by frame (smooth at any machine speed)
-    true_slowmo: bool           # engine can render real slow motion (else frames are duplicated/interpolated)
     multi_camera: bool          # several cameras can watch the same match
     max_cameras: int
     game_sound: bool

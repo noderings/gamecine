@@ -1,45 +1,21 @@
 [
-  {"name": "server_cpu", "label": "Server, no GPU (baseline)",
-   "what": "The cut made on the Linux server: software rendering, 960x540 at 30 fps, 'high' graphics. Everything below starts from the same captured match.",
-   "baseline": true},
+  {"name": "server_cpu", "label": "Server, no GPU (baseline)", "what": "The cut made on the Linux server: software rendering, 960x540 at 30 fps, 'high' graphics. Everything below starts from the same captured match.", "baseline": true},
 
-  {"name": "gpu_same", "label": "GPU, same settings",
-   "what": "Same settings as the baseline, rendered on the GPU. The picture should match the baseline; the difference is render time.",
-   "set": {"render.graphics": "high", "render.width": 960, "render.height": 540, "render.fps": 30, "director.slowmo.enabled": false}},
+  {"name": "gpu_same", "label": "GPU, same settings", "what": "Same settings as the baseline, rendered on the GPU. The picture should match the baseline; the difference is render time.", "set": {"render.graphics": "high", "render.width": 960, "render.height": 540, "render.fps": 30}},
 
-  {"name": "gpu_1080p60_ultra", "label": "1080p60, ultra",
-   "what": "Full HD at 60 fps with the game's 'ultra' effects preset.",
-   "set": {"render.graphics": "ultra", "render.width": 1920, "render.height": 1080, "render.fps": 60}},
+  {"name": "gpu_1080p60_ultra", "label": "1080p60, ultra", "what": "Full HD at 60 fps with the game's 'ultra' effects preset.", "set": {"render.graphics": "ultra", "render.width": 1920, "render.height": 1080, "render.fps": 60}},
 
-  {"name": "gpu_1080p60_max", "label": "1080p60, max lighting",
-   "what": "Adds bounced light (global illumination), real-time shadow maps, 4x MSAA, FXAA and HDR eye adaptation: the closest this engine gets to ray tracing.",
-   "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60}},
+  {"name": "gpu_1080p60_max", "label": "1080p60, max lighting", "what": "Adds bounced light (global illumination), real-time shadow maps, 4x MSAA, FXAA and HDR eye adaptation: the closest this engine gets to ray tracing.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60}},
 
-  {"name": "gpu_4k60_max", "label": "Native 4K60, max lighting",
-   "what": "The engine renders every frame at 3840x2160. Compare with the AI upscale below.",
-   "set": {"render.graphics": "max", "render.width": 3840, "render.height": 2160, "render.fps": 60}},
+  {"name": "gpu_4k60_max", "label": "Native 4K60, max lighting", "what": "The engine renders every frame at 3840x2160. Compare with the AI upscale below.", "set": {"render.graphics": "max", "render.width": 3840, "render.height": 2160, "render.fps": 60}},
 
-  {"name": "cinematic", "label": "Cinematic cut",
-   "what": "1080p60 max lighting plus a film look: no HUD, closer chase camera, stronger motion blur, more and slower slow motion (rendered at 120 fps so it stays smooth), longer and calmer shots.",
-   "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.hide_hud": true,
-           "render.chase_distance": 80, "render.chase_height": 24, "render.motion_blur": 0.5,
-           "director.slowmo.chance": 0.6, "director.slowmo.factor": 0.4, "director.slowmo.seconds": 2.2,
-           "director.min_shot_seconds": 6, "director.max_shot_seconds": 12, "edit.transition_seconds": 0.8}},
+  {"name": "cinematic", "label": "Cinematic cut", "what": "1080p60 max lighting plus a film look: no HUD, closer chase camera, stronger motion blur, longer and calmer shots.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.hide_hud": true, "render.chase_distance": 80, "render.chase_height": 24, "render.motion_blur": 0.5, "director.min_shot_seconds": 6, "director.max_shot_seconds": 12, "edit.transition_seconds": 0.8}},
 
-  {"name": "first_person", "label": "First-person camera",
-   "what": "Same as 1080p60 max, but seen through the followed player's eyes instead of from behind.",
-   "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.camera": "eyes"}},
+  {"name": "first_person", "label": "First-person camera", "what": "Same as 1080p60 max, but seen through the followed player's eyes instead of from behind.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "render.camera": "eyes"}},
 
-  {"name": "ai_upscale_4k", "label": "AI upscale to 4K",
-   "what": "The 1080p60 max cut, upscaled 2x by Real-ESRGAN on the GPU. Compare with native 4K: is AI upscaling a cheaper path to 4K?",
-   "from": "gpu_1080p60_max", "set": {"edit.upscale.enabled": true}},
+  {"name": "ai_upscale_4k", "label": "AI upscale to 4K", "what": "The 1080p60 max cut, upscaled 2x by Real-ESRGAN on the GPU. Compare with native 4K: is AI upscaling a cheaper path to 4K?", "from": "gpu_1080p60_max", "set": {"edit.upscale.enabled": true}},
 
-  {"name": "ai_interpolate_60", "label": "AI 30 to 60 fps",
-   "what": "Rendered at 30 fps, then RIFE invents every second frame. Compare with the native 60 fps cut: watch fast motion, the HUD and explosions.",
-   "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 30, "director.slowmo.enabled": false,
-           "edit.interpolate.enabled": true}},
+  {"name": "ai_interpolate_60", "label": "AI 30 to 60 fps", "what": "Rendered at 30 fps, then RIFE invents every second frame. Compare with the native 60 fps cut: watch fast motion, the HUD and explosions.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 30, "edit.interpolate.enabled": true}},
 
-  {"name": "ai_director", "label": "AI director",
-   "what": "The 1080p60 max renders, cut again after a local vision model (Qwen3-VL 8B on the Mac's GPU, through Ollama) looks at frames of every candidate shot, scores how they read on screen and titles them. Compare the shot choice and chapter names with 1080p60 max.",
-   "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "director.ai.enabled": true}}
+  {"name": "ai_director", "label": "AI director", "what": "The 1080p60 max renders, cut again after a local vision model (Qwen3-VL 8B Instruct on the Mac's GPU, through Ollama) looks at frames of every candidate shot, scores how they read on screen and titles them. Compare the shot choice and chapter names with 1080p60 max.", "set": {"render.graphics": "max", "render.width": 1920, "render.height": 1080, "render.fps": 60, "director.ai.enabled": true}}
 ]

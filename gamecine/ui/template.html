@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gamecine director's cut</title>
-<meta name="claude:search" content="How the gamecine engine turns a watched game match into a cinematic director's cut: capture with spectator cameras, render, direct, edit, export. Shows one real run as a timeline of shots coloured by camera, with each shot's players, events, slow motion and tags. Like a video editor's timeline plus a pipeline diagram.">
+<meta name="claude:search" content="How the gamecine engine turns a watched game match into a cinematic director's cut: capture with spectator cameras, render, direct, edit, export. Shows one real run as a timeline of shots coloured by camera, with each shot's players, events and tags. Like a video editor's timeline plus a pipeline diagram.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -76,9 +76,9 @@ a{color:var(--c2)}
   <div class="flow">
     <div class="st"><b>Discover</b><small>busiest public match, or a given server</small><i>adapter</i></div>
     <div class="st"><b>Capture</b><small>spectator cameras; a live director moves each one to its role's player</small><i>adapter + live director</i></div>
-    <div class="st"><b>Render</b><small>replays rendered frame by frame with game sound, graphics preset, 2x fps for slow motion</small><i>adapter</i></div>
+    <div class="st"><b>Render</b><small>replays rendered frame by frame with game sound, graphics preset, only the windows the director may use</small><i>adapter</i></div>
     <div class="st"><b>Direct</b><small>score events, build moments, choose the camera on the player who made it</small><i>shared</i></div>
-    <div class="st"><b>Edit</b><small>overlays, slow motion with synced audio, crossfade transitions, ducked music</small><i>shared</i></div>
+    <div class="st"><b>Edit</b><small>overlays, crossfade transitions, ducked music</small><i>shared</i></div>
     <div class="st"><b>Export</b><small>tags per shot, chapters, events.jsonl, OpenTimelineIO</small><i>shared</i></div>
   </div>
   <div class="tl">
@@ -115,7 +115,7 @@ a{color:var(--c2)}
   <div>
     <h2>Adding the next game</h2>
     <p>A game plugs in as an adapter with seven methods: <code>capabilities</code>, <code>doctor</code>, <code>discover</code>, <code>capture</code>, <code>events</code>, <code>cameras</code> and <code>render</code>. Its events use the shared types, such as <code>player-killed-player</code> and <code>player-captured-flag</code>.</p>
-    <p>Directing, editing, music, tags and exports then work unchanged. Likely next adapters: CS2 (demo parser plus HLAE for true slow motion), League of Legends (Replay API), Minecraft (Replay Mod), and OBS capture for games with no replay renderer.</p>
+    <p>Directing, editing, music, tags and exports then work unchanged. Likely next adapters: CS2 (demo parser plus HLAE), League of Legends (Replay API), Minecraft (Replay Mod), and OBS capture for games with no replay renderer.</p>
     <p class="foot" id="credit"></p>
   </div>
 </div></section>
@@ -135,7 +135,7 @@ document.getElementById("sub").textContent = `${[m.mode, m.map, (CUT.created || 
 const kills = shots.reduce((n, s) => n + s.events.filter(e => e.type === "player-killed-player").length, 0);
 document.getElementById("figs").innerHTML = [
   [fmt(total), "length of the cut"], [shots.length, "shots"], [kills, "kills shown"],
-  [shots.filter(s => s.slowmo).length, "slow-motion moments"], [CUT.players.length, "players tagged"]
+  [CUT.players.length, "players tagged"]
 ].map(([b, s]) => `<div><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join("");
 
 const segs = [];
@@ -148,21 +148,21 @@ document.getElementById("lane").innerHTML = segs.map(g => {
   const w = (g.dur / total * 100).toFixed(2);
   if (g.card) return `<div class="seg card" style="flex:0 0 ${w}%" role="listitem">${esc(g.card)}</div>`;
   const s = shots[g.shot];
-  const sm = s.slowmo ? `<span class="sm" style="left:${(s.slowmo.from / g.dur * 100).toFixed(1)}%;width:${((s.slowmo.to - s.slowmo.from) / s.slowmo.factor / g.dur * 100).toFixed(1)}%"></span>` : "";
+  const sm = "";
   return `<button class="seg" data-i="${g.shot}" style="flex:0 0 ${w}%;background:${cam(s.camera.index)}" role="listitem" title="${esc(s.camera.following)}">${esc(s.camera.following)}${sm}</button>`;
 }).join("");
 document.getElementById("axis").innerHTML = [0, .25, .5, .75, 1].map(f => `<span>${fmt(total * f)}</span>`).join("");
 const cams = [...new Map(shots.map(s => [s.camera.index, s.camera.role])).entries()].sort((a, b) => a[0] - b[0]);
 document.getElementById("legend").innerHTML = cams.map(([i, r]) => `<span><i style="background:${cam(i)}"></i>Camera ${i}, ${esc(r)}</span>`).join("") +
-  `<span><i style="background:repeating-linear-gradient(45deg,#08141a 0 3px,#ffd23c 3px 6px)"></i>slow motion</span>`;
+  "";
 
 document.getElementById("shots").innerHTML = shots.map((s, i) => `
   <article class="shot" id="shot${i}" tabindex="-1" style="--cc:${cam(s.camera.index)}" data-p="${esc(s.players.map(p => p.name).join("\u0001"))}">
     <header><h3>${esc(s.camera.following)}</h3><span>${fmt(s.output.start)}, ${s.output.duration.toFixed(1)} s</span></header>
-    <div class="meta">Camera ${s.camera.index} (${esc(s.camera.role)}) · score ${s.score}${s.slowmo ? ` · slow motion ${s.slowmo.factor}x` : ""}</div>
+    <div class="meta">Camera ${s.camera.index} (${esc(s.camera.role)}) · score ${s.score}</div>
     <ul>${s.events.filter(e => e.text).slice(0, 6).map(e => `<li>${esc(e.text)}</li>`).join("")}${s.events.length > 6 ? `<li>and ${s.events.length - 6} more</li>` : ""}</ul>
     <div class="tags">${s.players.map(p => `<span class="p">${esc(p.name)} · ${esc(p.roles.join(", "))}</span>`).join("")}
-      ${s.tags.filter(t => !t.startsWith("player:") && !t.startsWith("pov:")).map(t => `<span class="${t === "slowmo" ? "s" : ""}">${esc(t)}</span>`).join("")}</div>
+      ${s.tags.filter(t => !t.startsWith("player:") && !t.startsWith("pov:")).map(t => `<span>${esc(t)}</span>`).join("")}</div>
   </article>`).join("");
 
 const names = [...new Set(shots.flatMap(s => s.players.map(p => p.name)))];
@@ -192,10 +192,9 @@ document.querySelector("#board tbody").innerHTML = CUT.scoreboard.slice(0, 10).m
 const c = CUT.config;
 const rows = [["Cameras", c.capture.cameras], ["Watch time", `${c.capture.seconds} s`], ["Graphics", c.render.graphics], ["Output", `${c.render.width}x${c.render.height} @ ${c.render.fps} fps`],
   ["Target length", `${c.director.target_seconds} s`], ["Shot length", `${c.director.min_shot_seconds} to ${c.director.max_shot_seconds} s`],
-  ["Slow motion", c.director.slowmo.enabled ? `${Math.round(c.director.slowmo.chance * 100)}% chance, ${c.director.slowmo.factor}x` : "off"],
   ["Transitions", `${c.edit.transition}, ${c.edit.transition_seconds} s`], ["Game sound", c.audio.game_sound ? "on" : "off"], ["Music", c.audio.music ? (CUT.music ? CUT.music.title : "on") : "off"]];
 document.querySelector("#cfg tbody").innerHTML = rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
-const sample = shots.find(s => s.slowmo) || shots[0];
+const sample = shots[0];
 const small = {...sample, events: sample.events.slice(0, 2)};
 document.getElementById("json").textContent = JSON.stringify(small, null, 2);
 if (CUT.music) document.getElementById("credit").textContent = `Music in this cut: "${CUT.music.title}" by ${CUT.music.artist}, ${CUT.music.license} (${CUT.music.source}).`;

@@ -39,16 +39,15 @@ def shot_tag(n, shot, session, game):
         "score": round(shot.score, 2),
         "events": [{"t": round(e.t, 2), "type": e.type, "actor": e.actor, "target": e.target, "weapon": e.weapon,
                     "tags": e.tags, "text": e.text(), "score": e.score} for e in shot.events],
-        "slowmo": {"from": round(shot.slowmo[0], 2), "to": round(shot.slowmo[1], 2), "factor": shot.slowmo[2]} if shot.slowmo else None,
         "ai": shot.ai,
-        "tags": sorted({e.type for e in shot.events} | ({"slowmo"} if shot.slowmo else set()) |
+        "tags": sorted({e.type for e in shot.events} | 
                        {f"player:{p['name']}" for p in players} | {f"pov:{shot.following}"}),
     }
 
 
 def mp4_metadata(tag):
     title = f"{tag['id']} {tag['camera']['following']}: " + "; ".join(e["text"] for e in tag["events"] if e["text"])
-    small = {k: tag[k] for k in ("camera", "players", "score", "tags", "slowmo")}
+    small = {k: tag[k] for k in ("camera", "players", "score", "tags")}
     return {"title": title[:240], "comment": json.dumps(small, ensure_ascii=False)}
 
 
@@ -99,7 +98,7 @@ def otio(path, tags, session, fps):
             "markers": [{"OTIO_SCHEMA": "Marker.2", "name": e["text"], "color": "RED", "comment": e["type"],
                          "marked_range": tr(max(0.0, e["t"] - t["clock"]["in"]) + src["in"], 0), "metadata": {}}
                         for e in t["events"] if e["text"]],
-            "metadata": {"gamecine": {k: t[k] for k in ("camera", "players", "score", "tags", "slowmo")}},
+            "metadata": {"gamecine": {k: t[k] for k in ("camera", "players", "score", "tags")}},
             "effects": [], "enabled": True})
     doc = {"OTIO_SCHEMA": "Timeline.1", "name": f"director's cut {session.id}", "global_start_time": None,
            "metadata": {"gamecine": {"session": session.id, "match": session.meta.get("target", {})}},

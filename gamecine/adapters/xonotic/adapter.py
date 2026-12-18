@@ -7,7 +7,7 @@ capture  N clients join as spectators (`replay-cam1..N`, they never play),
          `spectate "<player>"`.
 render   `-capturedemo` replays a demo and captures every frame at a fixed fps
          (smooth whatever the machine speed) with game sound, using the
-         graphics preset; at 2x fps when slow motion is on.
+         graphics preset.
 """
 import glob
 import json
@@ -75,7 +75,7 @@ class XonoticAdapter(GameAdapter):
         return os.path.join(self.game_dir, "xonotic-linux64-sdl")
 
     def capabilities(self):
-        return Capabilities(offline_render=True, true_slowmo=False, multi_camera=True, max_cameras=4,
+        return Capabilities(offline_render=True, multi_camera=True, max_cameras=4,
                             game_sound=True, public_spectating=True, needs=["opengl"])
 
     def doctor(self):
@@ -345,8 +345,8 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
     # ------------------------------------------------------------ render
 
     def _render_cfg(self):
-        r, au, sm = self.cfg["render"], self.cfg["audio"], self.cfg["director"]["slowmo"]
-        fps = int(r["fps"]) * (2 if sm["enabled"] else 1)
+        r, au = self.cfg["render"], self.cfg["audio"]
+        fps = int(r["fps"])
         lines = ["vid_fullscreen 0", f"vid_width {r['width']}", f"vid_height {r['height']}", f"cl_capturevideo_fps {fps}",
                  "cl_capturevideo_ogg 1", "cl_capturevideo_ogg_theora_quality 63", "cl_capturevideo_ogg_vorbis_quality 6",
                  "cl_autodemo 0", "cl_allow_uid2name 0", "showfps 0", "bgmvolume 0",

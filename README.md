@@ -3,7 +3,7 @@
 Watches a game match and makes a cinematic director's cut of it,
 automatically. It joins as a spectator (or reads a replay), follows the
 players who matter with several cameras, records what happens, and edits
-the best moments into one video. The video has transitions, slow motion,
+the best moments into one video. The video has transitions,
 on-screen kill feed, game sound, a music bed, chapters, and per-shot tags
 that say what happens in each shot and which players are in it.
 
@@ -79,9 +79,9 @@ discover ─► capture ─► render ─► direct ─► edit ─► export
 |---|---|---|
 | discover | Picks a match: the busiest public server, or `capture.target` | adapter `discover()` |
 | capture | N spectator cameras join. A live director moves each camera to the player its role wants (action, leader, streak, second). Each camera records a replay and the timestamped kill feed. | adapter `capture()`, [live.py](gamecine/live.py) |
-| render | The director picks candidate shots from the logs; only those windows of each replay are rendered, frame by frame at a fixed fps (smooth on any machine), with game sound and the graphics preset; at double fps when slow motion is on. `render.mode=full` renders every replay whole | adapter `render()`, `Pipeline.plan_windows()` |
-| direct | Events are scored. Moments are built around them. Each moment gets the camera that was on the player who made it; shots are kept between a minimum and maximum length, picked best-first up to the target length, then put back in match order. Random slow motion is added on strong moments. | [director.py](gamecine/director.py) |
-| edit | Each shot is scaled, gets player and kill overlays, and slow motion with audio slowed by the same factor (in sync). Intro card, shots and outro scoreboard are joined with crossfade transitions; the music bed is mixed under the game sound, ducked when the game is loud. | [editor.py](gamecine/editor.py) |
+| render | The director picks candidate shots from the logs; only those windows of each replay are rendered, frame by frame at a fixed fps (smooth on any machine), with game sound and the graphics preset. `render.mode=full` renders every replay whole | adapter `render()`, `Pipeline.plan_windows()` |
+| direct | Events are scored. Moments are built around them. Each moment gets the camera that was on the player who made it; shots are kept between a minimum and maximum length, picked best-first up to the target length, then put back in match order. | [director.py](gamecine/director.py) |
+| edit | Each shot is scaled and gets player and kill overlays. Intro card, shots and outro scoreboard are joined with crossfade transitions; the music bed is mixed under the game sound, ducked when the game is loud. | [editor.py](gamecine/editor.py) |
 | export | Tags per shot, the cut index, events as JSONL, MP4 chapters and metadata, OpenTimelineIO timeline | [exports.py](gamecine/exports.py) |
 
 ### Outputs
@@ -108,8 +108,7 @@ A shot tag:
     {"name": "Flapjack", "handle": "flapjack", "roles": ["victim"]}
   ],
   "events": [{"t": 72312.0, "type": "player-killed-player", "actor": "Zuul", "target": "Flapjack", "weapon": "Vortex", "text": "Zuul  >  Flapjack   [Vortex]"}],
-  "slowmo": {"from": 2.1, "to": 3.7, "factor": 0.5},
-  "tags": ["player-killed-player", "player:Flapjack", "player:Zuul", "pov:Zuul", "slowmo"],
+  "tags": ["player-killed-player", "player:Flapjack", "player:Zuul", "pov:Zuul"],
   "source": {"media": "xonotic-…_cam2", "in": 141.0, "out": 149.0},
   "output": {"file": "shot03.mp4", "start": 21.4, "duration": 9.6}
 }
@@ -136,7 +135,7 @@ Each choice can be forced: `render.graphics`, `edit.encoder`, `render.parallel`.
 
 1. Create `gamecine/adapters/<game>/` with a class that subclasses
    `GameAdapter` ([adapters/base.py](gamecine/adapters/base.py)):
-   - `capabilities()`: offline render? true slow motion? multi-camera? what the host needs
+   - `capabilities()`: offline render? multi-camera? what the host needs
    - `doctor()`, `setup()`: what is missing on this machine, and installing it
    - `discover()`: matches to watch
    - `capture(target, session)`: watch and store raw material
@@ -175,7 +174,7 @@ The AI pieces are optional:
 - `python3 -m gamecine setup --ai` downloads the upscaler and interpolator
   (prebuilt ncnn binaries; on a Mac they run on the GPU through Vulkan/Metal).
 - The AI director runs a vision-language model locally with [Ollama](https://ollama.com)
-  (`brew install ollama` on a Mac). The default model is `qwen3-vl:8b` (6 GB, fits a
+  (`brew install ollama` on a Mac). The default model is `qwen3-vl:8b-instruct` (6 GB, fits a
   16 GB Mac next to the game); `setup --ai` pulls it, and a run starts `ollama serve`
   itself if needed. Nothing is sent to a cloud API. Change it with `director.ai.model`.
 
@@ -208,9 +207,6 @@ to the outro card and to `cut.json`. To add a track, put the file in
 - The camera follows a player after the director picks them; a kill in
   the first second after a switch can be missed. Moments without a camera
   on their player are dropped (`director.require_camera_on_actor`).
-- Slow motion renders at twice the fps and slows the frames down. It is
-  smooth but not engine slow motion. Audio is slowed with the pitch kept
-  (`director.slowmo.audio_pitch`).
 - Spectator slots: each camera takes one. Public servers usually allow
   several spectators. Servers that block spectators are skipped.
 - Cameras join one at a time (servers limit connects per address) and

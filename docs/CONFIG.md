@@ -71,13 +71,7 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `weights.multikill_level` | 1 | extra per level (TRIPLE, RAGE, MASSACRE, ...) |
 | `weights.ended_spree_per_frag` | 0.5 | extra per frag of the spree the kill ended |
 | `weights.camera_on_actor_bonus` | 1 | extra for a shot whose camera is on the actor |
-| `slowmo.enabled` | true | random slow motion on strong moments |
-| `slowmo.chance` | 0.35 | chance per eligible shot |
-| `slowmo.min_score` | 3 | eligible if the shot's best event scores at least this |
-| `slowmo.factor` | 0.5 | speed (0.5 = half speed) |
-| `slowmo.seconds` | 1.6 | length of the slowed part, around the peak |
-| `slowmo.audio_pitch` | `keep` | `keep` (same pitch, slower) or `drop` (deeper, like tape) |
-| `slowmo.seed` | 7 | same seed, same choices |
+| `seed` | 7 | same seed, same music and transitions |
 
 AI director (all local, nothing sent to a cloud API):
 
@@ -85,7 +79,7 @@ AI director (all local, nothing sent to a cloud API):
 |---|---|---|
 | `ai.enabled` | false | a local vision model looks at frames of each candidate shot and rescores it |
 | `ai.host` | `http://127.0.0.1:11434` | the Ollama server; started with `ollama serve` if nothing answers |
-| `ai.model` | `qwen3-vl:8b` | any Ollama vision model; pulled on first use |
+| `ai.model` | `qwen3-vl:8b-instruct` | any Ollama vision model; pulled on first use |
 | `ai.weight` | 1.0 | how much the visual score moves the rule score |
 | `ai.max_candidates` | 24 | candidates shown to the model (the best by rule score) |
 | `ai.frames_per_shot` | 3 | start, key moment, end |

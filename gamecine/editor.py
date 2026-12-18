@@ -1,8 +1,7 @@
 """Turns planned shots into the final video with ffmpeg.
 
 Per shot: scale to the output size, overlay the followed player and the
-events as they happen, slow motion around the peak with audio slowed by the
-same factor (kept in sync), game audio or silence. Then intro card, shots
+events as they happen, game audio or silence. Then intro card, shots
 and outro scoreboard are joined with transitions (video and audio crossfade),
 a music bed is mixed under the game sound, and chapters are written.
 """
@@ -59,7 +58,7 @@ class Editor:
         self.W, self.H, self.fps = int(self.R["width"]), int(self.R["height"]), int(self.R["fps"])
         self.venc = host.video_encoder(self.E["encoder"], self.E["quality"])
         self.aenc = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2"]
-        self.rng = random.Random(cfg["director"]["slowmo"]["seed"] + 1)
+        self.rng = random.Random(cfg["director"]["seed"] + 1)
         os.makedirs(workdir, exist_ok=True)
 
     def _txt(self, name, text):
@@ -72,48 +71,23 @@ class Editor:
     def shot(self, n, s, metadata=None):
         """Render one shot; returns (path, duration)."""
         dur = s.duration
-        slow = s.slowmo
-
-        def out_t(x):  # shot time after slow motion
-            if not slow or x <= slow[0]:
-                return x
-            a, b, f = slow
-            return a + (min(x, b) - a) / f + max(0.0, x - b)
-
         overlays = []
         if self.E["camera_label"]:
             overlays.append(drawtext(self._txt(f"s{n}_label.txt", f"{s.following}   ·   cam {s.camera} {s.role}"), 28, "h-th-28", int(self.H / 45)))
         if self.E["kill_overlay"]:
             for k, e in enumerate(s.events):
-                t0 = out_t(max(0.0, e.t - s.t_in))
+                t0 = max(0.0, e.t - s.t_in)
                 overlays.append(drawtext(self._txt(f"s{n}_e{k}.txt", e.text()), "w-tw-28", 28 + int(self.H / 21) * (k % 4),
                                          int(self.H / 36), enable=f"between(t,{t0:.2f},{t0 + 3:.2f})"))
-        if slow:
-            overlays.append(drawtext(self._txt(f"s{n}_slow.txt", "SLOW MOTION"), 28, 28, int(self.H / 50),
-                                     enable=f"between(t,{slow[0]:.2f},{out_t(slow[1]):.2f})", color="0xffd24a"))
 
-        total = out_t(dur)
+        total = dur
         audio = self.A["game_sound"] and s.has_audio
         inputs = ["-ss", f"{s.src_in:.3f}", "-t", f"{dur:.3f}", "-i", s.video]
         if not audio:
             inputs += ["-f", "lavfi", "-t", f"{total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"]
         scale = f"scale={self.W}:{self.H}:flags=lanczos,setsar=1"
-        if slow:
-            a, b, f = slow
-            fc = (f"[0:v]{scale},split=3[v0][v1][v2];[v0]trim=0:{a:.3f},setpts=PTS-STARTPTS[va];"
-                  f"[v1]trim={a:.3f}:{b:.3f},setpts=(PTS-STARTPTS)/{f}[vb];[v2]trim={b:.3f},setpts=PTS-STARTPTS[vc];"
-                  f"[va][vb][vc]concat=n=3:v=1:a=0,fps={self.fps}[v];")
-            if audio:
-                stretch = f"atempo={f}" if self.cfg["director"]["slowmo"]["audio_pitch"] == "keep" else f"asetrate={int(48000 * f)},aresample=48000"
-                fc += (f"[0:a]aresample=48000,asplit=3[a0][a1][a2];[a0]atrim=0:{a:.3f},asetpts=PTS-STARTPTS[aa];"
-                       f"[a1]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS,{stretch}[ab];[a2]atrim={b:.3f},asetpts=PTS-STARTPTS[ac];"
-                       f"[aa][ab][ac]concat=n=3:v=0:a=1[a];")
-                ain = "[a]"
-            else:
-                ain = "[1:a]"
-        else:
-            fc = f"[0:v]{scale},fps={self.fps}[v];"
-            ain = "[0:a]" if audio else "[1:a]"
+        fc = f"[0:v]{scale},fps={self.fps}[v];"
+        ain = "[0:a]" if audio else "[1:a]"
         dip = self.E["transition"] == "dip"
         d = self.E["transition_seconds"]
         vf = overlays + ([f"fade=t=in:st=0:d={d}", f"fade=t=out:st={max(0, total - d):.3f}:d={d}"] if dip else [])

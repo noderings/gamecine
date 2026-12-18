@@ -59,24 +59,16 @@
       "player-returned-flag": 1,
       "camera_on_actor_bonus": 1
     },
-    "slowmo": {
-      "enabled": true,
-      "chance": 0.35,
-      "min_score": 3,
-      "factor": 0.5,
-      "seconds": 1.6,
-      "audio_pitch": "keep",
-      "seed": 7
-    },
     "ai": {
       "enabled": false,
       "host": "http://127.0.0.1:11434",
-      "model": "qwen3-vl:8b",
+      "model": "qwen3-vl:8b-instruct",
       "timeout_seconds": 180,
       "weight": 1.0,
       "max_candidates": 24,
       "frames_per_shot": 3
-    }
+    },
+    "seed": 7
   },
   "edit": {
     "transition": "mixed",

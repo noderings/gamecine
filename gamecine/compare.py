@@ -28,7 +28,7 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui", "compa
 
 
 def _render_key(cfg):
-    keyed = {"render": cfg["render"], "game_sound": cfg["audio"]["game_sound"], "slowmo": cfg["director"]["slowmo"]["enabled"]}
+    keyed = {"render": cfg["render"], "game_sound": cfg["audio"]["game_sound"]}
     if cfg["render"]["mode"] == "shots":  # which windows get rendered depends on the director's settings too
         keyed["director"] = {k: v for k, v in cfg["director"].items() if k != "ai"}
     return hashlib.sha1(json.dumps(keyed, sort_keys=True).encode()).hexdigest()[:10]
@@ -167,7 +167,7 @@ def run(session_dir, names=None, sets=(), config_path=None, variants_file=None):
                 if os.path.exists(cutj):
                     c = json.load(open(cutj))
                     r["shots"] = [{"following": s["camera"]["following"], "camera": s["camera"]["index"], "start": s["output"]["start"],
-                                   "duration": s["output"]["duration"], "ai": s.get("ai"), "slowmo": bool(s.get("slowmo"))} for s in c["shots"]]
+                                   "duration": s["output"]["duration"], "ai": s.get("ai")} for s in c["shots"]]
             out = base.path("compare", name, "directors_cut.mp4")
             if os.path.exists(out):
                 r["video"] = os.path.relpath(out, base.path("compare"))

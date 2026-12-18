@@ -136,7 +136,7 @@ class Pipeline:
             raise SystemExit("no shots: no camera was on a scoring player (try director.require_camera_on_actor=false)")
         log(f"{len(shots)} shots, {sum(s.duration for s in shots):.0f} s of match")
 
-        track = music.pick(cfg, cfg["director"]["slowmo"]["seed"])
+        track = music.pick(cfg, cfg["director"]["seed"])
         ed = Editor(cfg, self.host, session.path("work"))
         target = session.meta.get("target", {})
         title = f"{target.get('name', session.id)}"
@@ -150,7 +150,7 @@ class Pipeline:
             tag["output"] = {"file": os.path.basename(path), "duration": round(d, 2)}
             parts.append(path)
             tags.append(tag)
-            log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}" + ("  slow-mo" if s.slowmo else ""))
+            log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}")
         board = exports.scoreboard(events)
         if E["outro_scoreboard"]:
             lines = ["FINAL STANDINGS", ""] + [f"{i + 1}.  {p['player']}   {p.get('kills', 0)} / {p.get('deaths', 0)}" for i, p in enumerate(board[:6])]

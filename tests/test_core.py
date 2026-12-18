@@ -87,7 +87,7 @@ class DirectorTest(unittest.TestCase):
         self.assertEqual(score_event(evs[5], w), 4)
 
     def test_plan_uses_camera_on_actor(self):
-        cfg = config.load(None, ["director.slowmo.enabled=false"])
+        cfg = config.load(None, [])
         evs = feed.parse(LOG)
         tr = CameraTrack(1, "action", follows=[(feed.clock("[20:00:31]"), "Alice"), (feed.clock("[20:00:55]"), "Dave")],
                          media=[(feed.clock("[20:00:00]"), "m1")])

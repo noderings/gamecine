@@ -6,12 +6,11 @@
    (cameras that were on someone else do not show the moment)
 4. shots are kept between min and max length, best first up to the target
    length, then put back in match order
-5. some strong shots get slow motion around their peak (seeded, repeatable)
 """
 import random
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
 from . import events as ev
 
@@ -32,7 +31,6 @@ class Shot:
     events: List[ev.Event] = field(default_factory=list)
     peak: Optional[ev.Event] = None
     score: float = 0.0
-    slowmo: Optional[Tuple[float, float, float]] = None   # (from, to, factor) in shot seconds
     ai: Optional[dict] = None                              # AI director's view: score, title, reason
 
     @property
@@ -59,7 +57,7 @@ def score_event(e, w):
 class Director:
     def __init__(self, cfg):
         self.d = cfg["director"]
-        self.rng = random.Random(self.d["slowmo"]["seed"])
+        self.rng = random.Random(self.d["seed"])
 
     def moments(self, events):
         for e in events:
@@ -137,15 +135,4 @@ class Director:
             chosen.append(s)
             total += s.duration
         chosen.sort(key=lambda s: s.t_in)
-        for s in chosen:
-            s.slowmo = self._slowmo(s)
         return chosen
-
-    def _slowmo(self, s):
-        sm = self.d["slowmo"]
-        if not sm["enabled"] or s.peak.score < sm["min_score"] or self.rng.random() >= sm["chance"]:
-            return None
-        peak = s.peak.t - s.t_in
-        a = max(0.3, peak - sm["seconds"] * 0.6)
-        b = min(s.duration - 0.3, a + sm["seconds"])
-        return (a, b, float(sm["factor"])) if b - a > 0.5 else None
