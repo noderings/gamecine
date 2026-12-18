@@ -38,7 +38,8 @@
     "music_track": "metal",
     "music_volume": 0.45,
     "music_volume_with_game": 0.28,
-    "duck_music_under_game": true
+    "duck_music_under_game": true,
+    "replay_volume": 0.5
   },
   "director": {
     "target_seconds": 180,
@@ -81,7 +82,18 @@
       0.3,
       0.2
     ],
-    "map_start_skip_seconds": 15.0
+    "map_start_skip_seconds": 15.0,
+    "replays": {
+      "enabled": true,
+      "count": 3,
+      "render_count": 6,
+      "before_seconds": 3.5,
+      "after_seconds": 1.0,
+      "styles": [
+        "wide",
+        "front"
+      ]
+    }
   },
   "edit": {
     "transition": "mixed",

@@ -66,8 +66,10 @@ def kill_ranking(events):
 
 
 class Director:
-    def __init__(self, cfg):
+    def __init__(self, cfg, recording_start=None):
         self.d = cfg["director"]
+        # media id -> when its recording (its map) started; a rendered window starts later than that
+        self.recording_start = recording_start or {}
         self.rng = random.Random(self.d["seed"])
         self.rank = {}
 
@@ -145,7 +147,8 @@ class Director:
                 a = max(a, b - d["max_shot_seconds"])  # keep the ending, trim the lead-in
             fs, fe = tr.follow_span(peak.t)  # never across a switch to another player
             # each recording starts with a new map: skip its first seconds, before players have spawned
-            a, b = max(a, mstart + d.get("map_start_skip_seconds", 15.0), fs), min(b, mstart + dur, fe)
+            map_start = self.recording_start.get(mid, mstart)
+            a, b = max(a, map_start + d.get("map_start_skip_seconds", 15.0), fs), min(b, mstart + dur, fe)
             if b - a < 2:
                 continue
             bonus = d["weights"].get("camera_on_actor_bonus", 0) if tr.following_at(peak.t) == actor else 0

@@ -106,10 +106,18 @@ class Pipeline:
                 else:
                     out.append((a, b))
             merged[mid] = out
+        rp = self.cfg["director"].get("replays") or {}
+        if rp.get("enabled"):  # the big plays again, slowed down, from a third-person angle (another pass of the demo)
+            styles = rp["styles"]
+            peaks = sorted((s for s in top if s.peak), key=lambda s: -s.score)[:int(rp["render_count"])]
+            for i, s in enumerate(peaks):
+                t = s.peak.t - s.media_start
+                a, b = max(0.0, t - float(rp["before_seconds"])), min(spans[s.media_id][1], t + float(rp["after_seconds"]))
+                merged.setdefault(s.media_id, []).append((a, b, styles[i % len(styles)]))
         total = sum(dur for _, dur in spans.values())
-        chosen = sum(b - a for ws in merged.values() for a, b in ws)
+        chosen = sum(w[1] - w[0] for ws in merged.values() for w in ws if len(w) == 2)
         log(f"plan: {len(cands)} candidate shots; rendering the best {len(top)}: {chosen:.0f} s of {total:.0f} s recorded "
-            f"({100 * chosen / max(total, 1):.0f}%) in {sum(len(w) for w in merged.values())} windows")
+            f"({100 * chosen / max(total, 1):.0f}%) in {sum(len(w) for w in merged.values())} windows (replays included)")
         return merged
 
     @staticmethod
@@ -129,6 +137,24 @@ class Pipeline:
         cfg["render"].update(width=w, height=h, fps=int(fps) if fps == int(fps) else fps)
         return cfg
 
+    @staticmethod
+    def pick_replays(shots, replays, cfg):
+        """shot index -> the replay to show right after it: a replay of the shot's own big play,
+        for the best `director.replays.count` shots."""
+        rp = cfg["director"].get("replays") or {}
+        if not rp.get("enabled") or not replays:
+            return {}
+        found = {}
+        for n, s in enumerate(shots):
+            if not s.peak:
+                continue
+            for r in replays:
+                if r["camera"] == s.camera and r["t_in"] <= s.peak.t <= r["t_out"] and s.t_in - 1 <= r["t_in"]:
+                    found[n] = r
+                    break
+        best = sorted(found, key=lambda n: -shots[n].score)[:int(rp["count"])]
+        return {n: found[n] for n in best}
+
     def edit(self, session):
         cfg, E = self.cfg, self.cfg["edit"]
         events = self.adapter.events(session)
@@ -139,13 +165,17 @@ class Pipeline:
                 p = session.path("render", f)
                 media[f[:-4]] = (p, duration(p), has_audio(p))
         segp = session.path("render", "segments.json")
+        replays, recording_start = [], {}
         if os.path.exists(segp):  # rendered as shot windows: each window is its own clip on the camera's timeline
             segs = json.load(open(segp))
             for tr in tracks:
                 new = []
                 for st, mid in tr.media:
                     if mid in segs:
-                        new += [(st + sg["a"], sg["id"]) for sg in segs[mid] if sg["id"] in media]
+                        new += [(st + sg["a"], sg["id"]) for sg in segs[mid] if sg["id"] in media and not sg.get("style")]
+                        recording_start.update({sg["id"]: st for sg in segs[mid]})
+                        replays += [{"camera": tr.index, "t_in": st + sg["a"], "t_out": st + sg["b"], "style": sg["style"],
+                                     "video": media[sg["id"]][0]} for sg in segs[mid] if sg["id"] in media and sg.get("style")]
                     else:
                         new.append((st, mid))
                 tr.media = sorted(new)
@@ -155,10 +185,11 @@ class Pipeline:
         if cfg["director"]["ai"]["enabled"]:
             from . import ai_director
             rerank = lambda shots: ai_director.rerank(shots, cfg, session.path("work"))
-        shots = Director(cfg).plan(events, tracks, media, rerank)
+        shots = Director(cfg, recording_start).plan(events, tracks, media, rerank)
         if not shots:
             raise SystemExit("no shots: no camera was on a scoring player (try director.require_camera_on_actor=false)")
         log(f"{len(shots)} shots, {sum(s.duration for s in shots):.0f} s of match")
+        replay_after = self.pick_replays(shots, replays, cfg)
 
         track = music.pick(cfg, cfg["director"]["seed"])
         ed = Editor(cfg, self.host, session.path("work"))
@@ -175,6 +206,11 @@ class Pipeline:
             parts.append(path)
             tags.append(tag)
             log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}")
+            r = replay_after.get(n)
+            if r:
+                path, rd = ed.replay(n, r, s)
+                parts.append(path)
+                log(f"  replay{n:02d} {r['style']:<6} {s.peak.text() if s.peak else ''}  {rd:4.1f}s")
         board = exports.scoreboard(events)
         if E["outro_scoreboard"]:
             lines = ["FINAL STANDINGS", ""] + [f"{i + 1}.  {p['player']}   {p.get('kills', 0)} / {p.get('deaths', 0)}" for i, p in enumerate(board[:6])]

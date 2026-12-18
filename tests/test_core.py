@@ -174,3 +174,36 @@ class MatchRenderTest(unittest.TestCase):
             self.assertEqual((out["render"]["width"], out["render"]["height"], out["render"]["fps"]), (320, 180, 30))
             self.assertEqual(cfg["render"]["width"], 1920)  # the caller's config is left alone
             self.assertIs(Pipeline.match_render(out, {"c": (clip, 1.0, False)}), out)
+
+
+class ReplayTest(unittest.TestCase):
+    def test_replay_windows_go_to_their_own_pass(self):
+        from gamecine.adapters.xonotic.adapter import XonoticAdapter
+        from gamecine.host import Host
+        ad = XonoticAdapter(config.load(None, []), Host())
+        script = ad._seek_script([(10, 20), (30, 40, "wide")], "d__w")
+        self.assertIn('alias gc_style_2 "slowmo 0.35; chase_active 1', script)
+        self.assertIn('alias gc_style_1 ""', script)
+        self.assertIn("gc_unstyle", script)
+
+    def test_pick_replays_matches_the_shots_big_play(self):
+        from gamecine.pipeline import Pipeline
+        from gamecine.director import Shot
+        cfg = config.load(None, ["director.replays.count=1"])
+        peak = ev.Event(t=105, type=ev.KILL, actor="A", target="B")
+        mk = lambda score, cam: Shot(cam, "action", "A", "m", "v", True, 0, 90, 120, [peak], peak, score)
+        shots = [mk(5, 1), mk(9, 2)]
+        replays = [{"camera": 1, "t_in": 101.5, "t_out": 106, "style": "wide", "video": "x"},
+                   {"camera": 2, "t_in": 101.5, "t_out": 106, "style": "front", "video": "y"}]
+        self.assertEqual(Pipeline.pick_replays(shots, replays, cfg), {1: replays[1]})
+
+
+class MapStartTest(unittest.TestCase):
+    def test_skip_counts_from_the_recording_not_the_rendered_window(self):
+        cfg = config.load(None, [])
+        tr = CameraTrack(1, "action", follows=[(0, "A")], media=[(100, "rec__w1")])  # window rendered from 100 s; map began at 0
+        kill = ev.Event(t=104, type=ev.KILL, actor="A", target="B")
+        media = {"rec__w1": ("v.mp4", 60, True)}
+        shots = Director(cfg, {"rec__w1": 0}).candidates([kill], [tr], media)
+        self.assertLessEqual(shots[0].t_in, 104)
+        self.assertEqual(Director(cfg).candidates([kill], [tr], media), [])  # the old behaviour: the play was cut away

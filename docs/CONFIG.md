@@ -57,6 +57,7 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `music_volume` | 0.45 | music volume without game sound |
 | `music_volume_with_game` | 0.28 | music volume under game sound |
 | `duck_music_under_game` | true | lower the music when the game is loud |
+| `replay_volume` | 0.5 | game sound in replays, relative to `game_volume` |
 
 ## director
 
@@ -67,6 +68,11 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `merge_gap_seconds` | 12 | one player's events closer than this are one shot, so a run of action stays on that player |
 | `min_shot_seconds` `max_shot_seconds` | 18 40 | shot length limits: long enough to follow what a player does |
 | `map_start_skip_seconds` | 15 | no shot starts in the first seconds of a map, while players are still spawning |
+| `replays.enabled` | true | after the best shots, show their big play again: slowed down by the game (`slowmo 0.35`, every frame rendered) and seen from a third-person angle |
+| `replays.count` | 3 | replays in the cut |
+| `replays.render_count` | 6 | replay windows rendered (the edit picks the best `count` of the shots it keeps) |
+| `replays.before_seconds` / `after_seconds` | 3.5 / 1.0 | seconds of game before and after the play; at 0.35 speed, 4.5 s becomes about 13 s |
+| `replays.styles` | ["wide", "front"] | camera angles, used in turn: `wide` behind and above the player, `front` ahead of them looking back; also `eyes_slow`, first person (see `adapters/xonotic/camera_styles.py`) |
 | `death_tail_seconds` | 1.5 | when the followed player dies within `merge_gap_seconds` of their last kill, the shot runs on to the death plus this |
 | `rank_weights` | [3, 2, 1.5] | players are ranked by kills over the whole session; the shots of the 1st, 2nd and 3rd are scored this many times higher |
 | `rank_shares` | [0.4, 0.3, 0.2] | the part of `target_seconds` kept for the 1st, 2nd and 3rd player's best shots before the rest goes to the best shots left, so the top fragger leads without being the only player in the cut |

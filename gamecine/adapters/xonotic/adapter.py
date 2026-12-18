@@ -22,7 +22,7 @@ import zipfile
 
 from ..base import Capabilities, CameraTrack, GameAdapter, Target
 from ... import live
-from . import feed
+from . import camera_styles, feed
 
 DOWNLOAD = "https://dl.xonotic.org/xonotic-0.8.6.zip"
 HOME = os.path.expanduser("~/gamecine")
@@ -444,16 +444,21 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
              'alias gc_fast_0 "defer 0 gc_fast"', 'alias gc_fast_1 "slowmo 1; r_render 1; snd_startnonloopingsounds 1; gc_slow"',
              'alias gc_slow "set gc_s 2; cl_cmd rpn /gc_s time gc_a ge def; gc_slow2"', 'alias gc_slow2 "gc_slow_$gc_s"',
              'alias gc_slow_0 "defer 0 gc_slow"',
-             'alias gc_slow_1 "cl_capturevideo_nameformat $gc_name; cl_capturevideo 1; echo GC_REC $gc_k; gc_rec"',
+             'alias gc_slow_1 "gc_style; cl_capturevideo_nameformat $gc_name; cl_capturevideo 1; echo GC_REC $gc_k; gc_rec"',
              'alias gc_rec "set gc_s 2; cl_cmd rpn /gc_s time gc_b ge def; gc_rec2"', 'alias gc_rec2 "gc_rec_$gc_s"',
-             'alias gc_rec_0 "defer 0 gc_rec"', 'alias gc_rec_1 "cl_capturevideo 0; echo GC_DONE $gc_k; gc_next"',
+             'alias gc_rec_0 "defer 0 gc_rec"', 'alias gc_rec_1 "cl_capturevideo 0; gc_unstyle; echo GC_DONE $gc_k; gc_next"',
              'alias gc_end "echo GC_ALL_DONE; defer 1 quit"',
              # gc_s stays 2 when the demo clock cannot be read: the demo has ended
              'alias gc_fast_2 "echo GC_DEMO_ENDED; gc_end"', 'alias gc_slow_2 "echo GC_DEMO_ENDED; gc_end"',
              'alias gc_rec_2 "cl_capturevideo 0; echo GC_DEMO_ENDED; gc_end"']
-        for k, (a, b) in enumerate(wins, 1):
+        reset = {**camera_styles.RESET, "viewsize": 120 if self.cfg["render"]["hide_hud"] else 100}
+        L.append('alias gc_unstyle "' + "; ".join(f"{k} {v}" for k, v in reset.items()) + '"')
+        for k, w in enumerate(wins, 1):
+            a, b = w[0], w[1]
+            style = camera_styles.commands(w[2] if len(w) > 2 else None)
+            L.append(f'alias gc_style_{k} "{style}"' if style else f'alias gc_style_{k} ""')
             nxt = f"gc_start_{k + 1}" if k < len(wins) else "gc_end"
-            L.append(f'alias gc_start_{k} "set gc_k {k}; cl_cmd rpn /gc_pre gc_t0 {max(0.0, a - 3):.2f} add def; '
+            L.append(f'alias gc_start_{k} "set gc_k {k}; alias gc_style gc_style_{k}; cl_cmd rpn /gc_pre gc_t0 {max(0.0, a - 3):.2f} add def; '
                      f'cl_cmd rpn /gc_a gc_t0 {a:.2f} add def; cl_cmd rpn /gc_b gc_t0 {b:.2f} add def; '
                      f'set gc_name {prefix}{k}_; alias gc_next {nxt}; slowmo 40; r_render 0; snd_startnonloopingsounds 0; gc_fast"')
         return "\n".join(L) + "\n"
@@ -475,29 +480,43 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
 
         jobs = []
         for demo, wins in windows.items():
-            wins = sorted(wins)
+            wins = sorted(wins, key=lambda w: (w[0], w[1]))
             done = {s["id"] for s in segments.get(demo, []) if os.path.exists(session.path("render", s["id"] + ".mp4"))}
-            if wins and len(done) < len(wins):
-                jobs.append((demo, wins))
-                segments[demo] = []
+            if not wins or len(done) >= len(wins):
+                continue
+            # a demo only plays forwards: windows that overlap (a replay of seconds a live window already
+            # showed) go to another pass, i.e. another playthrough of the same demo
+            passes = []
+            for w in wins:
+                for ps in passes:
+                    if w[0] >= ps[-1][1]:
+                        ps.append(w)
+                        break
+                else:
+                    passes.append([w])
+            segments[demo] = []
+            for n, ps in enumerate(passes):
+                prefix = demo + ("__w" if n == 0 else f"__p{n}w")
+                segs = [{"id": f"{prefix}{k}", "a": round(w[0], 2), "b": round(w[1], 2),
+                         **({"style": w[2]} if len(w) > 2 and w[2] else {})} for k, w in enumerate(ps, 1)]
+                segments[demo] += segs
+                jobs.append((demo, n, ps, prefix, segs))
         running = []
         while jobs or running:
             while jobs and len(running) < parallel:
-                demo, wins = jobs.pop(0)
-                prefix = demo + "__w"
+                demo, n, wins, prefix, segs, *retried = jobs.pop(0)
                 for old in glob.glob(os.path.join(vdir, prefix + "*")):
                     os.remove(old)
-                script = f"gc_seek_{re.sub(r'[^A-Za-z0-9_]', '', demo[-40:])}.cfg"
+                script = f"gc_seek_{re.sub(r'[^A-Za-z0-9_]', '', demo[-40:])}_{n}.cfg"
                 open(os.path.join(self.data, script), "w").write(self._seek_script(wins, prefix))
-                secs = sum(b - a for a, b in wins)
-                print(f"  render {demo}: {len(wins)} windows, {secs:.0f} s, {self.host.graphics(r['graphics'])} "
+                secs = sum(w[1] - w[0] for w in wins)
+                print(f"  render {demo}{f' pass {n + 1}' if n else ''}: {len(wins)} windows, {secs:.0f} s, {self.host.graphics(r['graphics'])} "
                       f"{r['width']}x{r['height']} @ {fps} fps", flush=True)
-                lf = session.path("render", demo + ".log")
+                lf = session.path("render", demo + (f".p{n}" if n else "") + ".log")
                 p = self._start(["+set", "sys_usenoclockbutbenchmark", "1", "+exec", "gamecine_render.cfg",
                                  "+set", "cl_capturevideo_ogg", "0", "+exec", script, "+playdemo", demo, "+gc_w"],
-                                lf, r["width"], r["height"], sound=self.cfg["audio"]["game_sound"], instance=f"w{len(running)}{demo[-12:]}")
-                running.append({"demo": demo, "wins": wins, "prefix": prefix, "p": p, "t0": time.time(), "log": lf, "pos": 0, "seen": time.time()})
-                segments[demo] = [{"id": f"{prefix}{k}", "a": round(a, 2), "b": round(b, 2)} for k, (a, b) in enumerate(wins, 1)]
+                                lf, r["width"], r["height"], sound=self.cfg["audio"]["game_sound"], instance=f"w{len(running)}{n}{demo[-12:]}")
+                running.append({"demo": demo, "n": n, "retried": bool(retried), "wins": wins, "segs": segs, "prefix": prefix, "p": p, "t0": time.time(), "log": lf, "pos": 0, "seen": time.time()})
             time.sleep(1)
             for job in list(running):
                 text = open(job["log"], encoding="utf-8", errors="replace").read()
@@ -526,7 +545,10 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                     for e in encoders:
                         e[1].join()
                     self._write_seconds(session, job["demo"], time.time() - job["t0"])
-                    got = [s for s in segments[job["demo"]] if os.path.exists(session.path("render", s["id"] + ".mp4"))]
+                    got = [s for s in job["segs"] if os.path.exists(session.path("render", s["id"] + ".mp4"))]
+                    if not got and not job.get("retried") and "GC_LOADED" not in text:  # the game quit before the demo loaded
+                        print(f"  render {job['demo']}: the game quit before loading the demo; trying once more", flush=True)
+                        jobs.append((job["demo"], job["n"], job["wins"], job["prefix"], job["segs"], True))
                     print(f"  render {job['demo']}: {len(got)}/{len(job['wins'])} windows in {time.time() - job['t0']:.0f} s", flush=True)
                     if os.path.exists(os.path.join(self.data, job["demo"] + ".dem")):
                         shutil.copy2(os.path.join(self.data, job["demo"] + ".dem"), session.path("raw", job["demo"] + ".dem"))
