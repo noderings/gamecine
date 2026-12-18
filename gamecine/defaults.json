@@ -83,9 +83,10 @@
     "encoder": "auto",
     "quality": "high",
     "upscale": {
-      "enabled": false,
+      "enabled": true,
       "scale": 2,
-      "model": "realesr-animevideov3"
+      "model": "realesr-animevideov3",
+      "keep_original": true
     },
     "interpolate": {
       "enabled": false,

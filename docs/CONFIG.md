@@ -98,6 +98,10 @@ AI director (all local, nothing sent to a cloud API):
 | `music_credit` | true | |
 | `encoder` | `auto` | auto = a working hardware encoder, else libx264; or name one |
 | `quality` | `high` | `high` `medium` `draft` |
+| `upscale.enabled` | true | sharpen the finished cut with Real-ESRGAN on the local GPU (~0.37 s per 720p frame on an M5) |
+| `upscale.scale` `upscale.model` | 2 `realesr-animevideov3` | 2x/3x/4x; `realesrgan-x4plus` is sharper but ~40x slower |
+| `upscale.keep_original` | true | also keep the cut as rendered, as `directors_cut_original.mp4` |
+| `interpolate.enabled` `factor` `model` | false 2 `rife-v4.6` | RIFE invents in-between frames |
 
 ## export
 

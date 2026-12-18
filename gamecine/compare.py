@@ -150,7 +150,9 @@ def run(session_dir, names=None, sets=(), config_path=None, variants_file=None):
                 r["timings"] = {"ai_post": round(time.time() - t, 1)}
                 r["from"] = v["from"]
             else:
-                cfg = config.load(config_path, list(sets) + [f"{k}={json.dumps(x)}" for k, x in v.get("set", {}).items()])
+                # the render variants are compared without the AI upscale; ai_upscale_4k adds it on top
+                cfg = config.load(config_path, ["edit.upscale.enabled=false"] + list(sets) +
+                                  [f"{k}={json.dumps(x)}" for k, x in v.get("set", {}).items()])
                 key = _render_key(cfg)
                 render_dir = base.path("compare", "_render", key)
                 os.makedirs(render_dir, exist_ok=True)

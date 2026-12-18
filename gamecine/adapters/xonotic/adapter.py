@@ -353,7 +353,9 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                  "cl_autodemo 0", "cl_allow_uid2name 0", "showfps 0", "bgmvolume 0",
                  f"volume {1 if au['game_sound'] else 0}", "snd_speed 48000", "snd_channels 2",
                  "timestamps 0",  # console stamps would show on screen with the render machine's clock
-                 "cl_deathscoreboard 0"]  # the game shows the full scoreboard while the followed player is dead
+                 "cl_deathscoreboard 0",  # the game shows the full scoreboard while the followed player is dead
+                 # spectator-only HUD: "Spectating X, press MOUSE2 to observe" and the followed player's pressed keys
+                 "hud_panel_infomessages 0", "hud_panel_pressedkeys 0"]
         lines += PRESETS[self.host.graphics(r["graphics"])]
         lines += [f"r_motionblur {r['motion_blur']}"]
         lines += ["chase_active 1", f"chase_back {r['chase_distance']}", f"chase_up {r['chase_height']}"] if r["camera"] == "chase" else ["chase_active 0"]

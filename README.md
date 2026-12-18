@@ -178,8 +178,11 @@ The AI pieces are optional:
   16 GB Mac next to the game); `setup --ai` pulls it, and a run starts `ollama serve`
   itself if needed. Nothing is sent to a cloud API. Change it with `director.ai.model`.
 
-They can also be used in a normal run: `edit.upscale.enabled`,
-`edit.interpolate.enabled`, `director.ai.enabled`.
+Every normal run finishes with the Real-ESRGAN upscale (`edit.upscale.enabled`, on by
+default): `directors_cut.mp4` is the sharpened cut at 2x resolution and
+`directors_cut_original.mp4` the cut as rendered. It runs on the local GPU, about 0.37 s per
+720p frame on an Apple M5 (a 100 s cut at 30 fps takes ~19 minutes); without the tool the
+run keeps the plain cut. `edit.interpolate.enabled` and `director.ai.enabled` are off by default.
 
 To render a session on another machine, pack it with
 `python3 -m gamecine bundle --session DIR`. The archive holds the replays,

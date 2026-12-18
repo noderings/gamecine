@@ -168,15 +168,27 @@ class Pipeline:
             exports.chapters(chap, title, tags)
         final = session.path("directors_cut.mp4")
         ed.finish(joined, final, track, chap)
-        for step in ("upscale", "interpolate"):  # optional AI post-processing of the finished cut
+        for step in ("upscale", "interpolate"):  # AI post-processing of the finished cut, on the local GPU
             o = E[step]
             if o["enabled"]:
                 from . import ai_video
-                log(f"AI {step} ({o['model']})")
+                if not ai_video.tool("realesrgan" if step == "upscale" else "rife"):
+                    log(f"AI {step} skipped: tool not installed (python3 -m gamecine setup --ai)")
+                    continue
+                if step == "upscale" and o.get("keep_original"):
+                    shutil.copy2(final, session.path("directors_cut_original.mp4"))
+                t = time.time()
+                log(f"AI {step} ({o['model']}): {duration(final):.0f} s of video, frame by frame on the GPU")
                 tmp = session.path(f"directors_cut.{step}.mp4")
                 args = {"scale": o["scale"]} if step == "upscale" else {"factor": o["factor"]}
-                getattr(ai_video, step)(final, tmp, session.path("work", step), ed.venc, model=o["model"], **args)
+                try:
+                    getattr(ai_video, step)(final, tmp, session.path("work", step), ed.venc, model=o["model"], **args)
+                except Exception as e:  # keep the plain cut rather than fail the whole run
+                    log(f"AI {step} failed ({type(e).__name__}: {e}); keeping the cut without it")
+                    continue
                 os.replace(tmp, final)
+                session.meta.setdefault("timings", {})[f"ai_{step}"] = round(time.time() - t, 1)
+                log(f"AI {step} done in {time.time() - t:.0f} s")
 
         cut = {"session": session.id, "game": cfg["game"], "match": target, "created": session.meta.get("created"),
                "video": "directors_cut.mp4", "duration": round(duration(final), 2),

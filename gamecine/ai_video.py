@@ -4,8 +4,9 @@
   interpolate  RIFE v4.6: invents in-between frames, 2x the frame rate
 
 Both are prebuilt ncnn binaries; `python3 -m gamecine setup --ai` downloads them into
-~/gamecine/tools. They work frame by frame on PNGs, so a 1-minute 1080p60 clip is 3600
-frames: minutes on an Apple Silicon GPU, much longer on a CPU Vulkan driver.
+~/gamecine/tools. They work frame by frame on high-quality JPEGs (PNGs of a 1440p cut would need ~15 GB of
+scratch space). Measured on an Apple M5: Real-ESRGAN 2x takes ~0.37 s per 720p frame, so a
+100 s cut at 30 fps (3000 frames) takes ~19 minutes; a 1080p source costs ~2.3x that per frame.
 """
 import glob
 import os
@@ -63,6 +64,10 @@ def setup():
     return {n: tool(n) for n in RELEASES}
 
 
+# the ncnn tools print a progress line per tile of every frame; errors still reach stderr
+_QUIET = {"stdout": subprocess.DEVNULL}
+
+
 def _ff(args):
     subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + args, check=True)
 
@@ -75,14 +80,14 @@ def _fps(video):
 
 
 def _frames_pipeline(src, out, workdir, run, out_fps, venc):
-    """Explode src to PNG frames, run the model over the folder, rebuild the video with src's audio."""
+    """Explode src to JPEG frames, run the model over the folder, rebuild the video with src's audio."""
     a, b = os.path.join(workdir, "in"), os.path.join(workdir, "out")
     shutil.rmtree(workdir, ignore_errors=True)
     os.makedirs(a)
     os.makedirs(b)
-    _ff(["-i", src, os.path.join(a, "%08d.png")])
+    _ff(["-i", src, "-q:v", "2", os.path.join(a, "%08d.jpg")])
     run(a, b)
-    _ff(["-framerate", f"{out_fps:.6f}", "-i", os.path.join(b, "%08d.png"), "-i", src, "-map", "0:v", "-map", "1:a?", "-map_metadata", "1", "-map_chapters", "1"] + venc +
+    _ff(["-framerate", f"{out_fps:.6f}", "-i", os.path.join(b, "%08d.jpg"), "-i", src, "-map", "0:v", "-map", "1:a?", "-map_metadata", "1", "-map_chapters", "1"] + venc +
         ["-pix_fmt", "yuv420p", "-c:a", "copy", "-shortest", out])
     shutil.rmtree(workdir, ignore_errors=True)
 
@@ -93,8 +98,8 @@ def upscale(src, out, workdir, venc, scale=2, model="realesr-animevideov3"):
         raise RuntimeError("Real-ESRGAN not installed: python3 -m gamecine setup --ai")
 
     def run(a, b):
-        subprocess.run([exe, "-i", a, "-o", b, "-n", model, "-s", str(scale), "-f", "png",
-                        "-m", os.path.join(os.path.dirname(exe), "models")], check=True)
+        subprocess.run([exe, "-i", a, "-o", b, "-n", model, "-s", str(scale), "-f", "jpg",
+                        "-m", os.path.join(os.path.dirname(exe), "models")], check=True, **_QUIET)
     _frames_pipeline(src, out, workdir, run, _fps(src), venc)
 
 
@@ -106,6 +111,6 @@ def interpolate(src, out, workdir, venc, factor=2, model="rife-v4.6"):
 
     def run(a, b):
         n = len(os.listdir(a)) * factor
-        subprocess.run([exe, "-i", a, "-o", b, "-n", str(n), "-m", os.path.join(os.path.dirname(exe), model), "-f", "%08d.png"],
-                       check=True)
+        subprocess.run([exe, "-i", a, "-o", b, "-n", str(n), "-m", os.path.join(os.path.dirname(exe), model), "-f", "%08d.jpg"],
+                       check=True, **_QUIET)
     _frames_pipeline(src, out, workdir, run, fps * factor, venc)
