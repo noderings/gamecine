@@ -68,11 +68,23 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `merge_gap_seconds` | 12 | one player's events closer than this are one shot, so a run of action stays on that player |
 | `min_shot_seconds` `max_shot_seconds` | 18 40 | shot length limits: long enough to follow what a player does |
 | `map_start_skip_seconds` | 15 | no shot starts in the first seconds of a map, while players are still spawning |
-| `replays.enabled` | true | after the best shots, show their big play again: slowed down by the game (`slowmo 0.35`, every frame rendered) and seen from a third-person angle |
+| `replays.enabled` | false | after the best shots, show their big play again: slowed down by the game (`slowmo 0.35`, every frame rendered) and seen from a third-person angle |
 | `replays.count` | 3 | replays in the cut |
 | `replays.render_count` | 6 | replay windows rendered (the edit picks the best `count` of the shots it keeps) |
 | `replays.before_seconds` / `after_seconds` | 3.5 / 1.0 | seconds of game before and after the play; at 0.35 speed, 4.5 s becomes about 13 s |
-| `replays.styles` | ["wide", "front"] | camera angles, used in turn: `wide` behind and above the player, `front` ahead of them looking back; also `eyes_slow`, first person (see `adapters/xonotic/camera_styles.py`) |
+| `replays.styles` | ["wide"] | camera angles, used in turn: `wide` behind and above the player; also `eyes_slow`, first person (see `adapters/xonotic/camera_styles.py`). There is no angle in front of the player looking back at them |
+| `tags.chain_gap_seconds` | 3.0 | kills by one player this close together make a double or triple kill; every kill and multi-kill is tagged in `tags.json` and `cut.json` |
+| `slowmo.enabled` | true | show double and triple kills in slow motion, first person, inside their shot, once the local AI model confirms a kill can be seen in the frames |
+| `slowmo.shot_bonus` / `rocketcam.shot_bonus` | 15 / 8 | added to a candidate shot's score when it holds a rendered slow-motion multi-kill or rocket cam, so those moments reach the cut |
+| `slowmo.before_seconds` / `after_seconds` | 1.5 / 0.6 | slow motion starts this long before the first kill and ends this long after the last |
+| `rocketcam.enabled` | true | after a shot with a rocket kill, follow the rocket: the game renders the camera riding behind it from launch to impact, slowed down |
+| `rocketcam.weapons` | ["rocket"] | weapons whose projectiles are followed |
+| `rocketcam.count` | 3 | rocket cams in the cut |
+| `rocketcam.scan_max` | 8 | rocket kills looked for in the demos (each demo is played once at speed to find them) |
+| `rocketcam.min_flight_seconds` | 0.15 | shorter flights are skipped |
+| `rocketcam.flight_video_seconds` | 3.0 | a flight is slowed to last about this long on screen, between `min_speed` 0.08 and `max_speed` 0.3 |
+| `rocketcam.hold_video_seconds` | 2.0 | seconds the camera stays on the impact |
+| `rocketcam.behind` / `above` | 120 / 22 | camera distance behind and above the rocket, in game units |
 | `death_tail_seconds` | 1.5 | when the followed player dies within `merge_gap_seconds` of their last kill, the shot runs on to the death plus this |
 | `rank_weights` | [3, 2, 1.5] | players are ranked by kills over the whole session; the shots of the 1st, 2nd and 3rd are scored this many times higher |
 | `rank_shares` | [0.4, 0.3, 0.2] | the part of `target_seconds` kept for the 1st, 2nd and 3rd player's best shots before the rest goes to the best shots left, so the top fragger leads without being the only player in the cut |

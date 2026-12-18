@@ -3,12 +3,13 @@
   discover -> capture -> render -> direct -> edit -> export
 """
 import copy
+from dataclasses import replace
 import json
 import os
 import shutil
 import time
 
-from . import adapters, exports, music
+from . import adapters, events as ev, exports, highlights, music
 from .director import Director
 from .editor import Editor, duration, has_audio, video_format
 from .host import Host
@@ -72,6 +73,8 @@ class Pipeline:
 
     def render(self, session):
         log("render")
+        if hasattr(self.adapter, "sync"):  # line each demo's clock up with the kill feed before planning
+            self.adapter.sync(session)
         if self.cfg["render"]["mode"] == "shots" and hasattr(self.adapter, "media_spans"):
             media = self.adapter.render(session, self.plan_windows(session))
             log(f"rendered {len(media)} shot windows")
@@ -114,6 +117,10 @@ class Pipeline:
                 t = s.peak.t - s.media_start
                 a, b = max(0.0, t - float(rp["before_seconds"])), min(spans[s.media_id][1], t + float(rp["after_seconds"]))
                 merged.setdefault(s.media_id, []).append((a, b, styles[i % len(styles)]))
+        events = self.adapter.events(session)
+        self.plan_slowmo(top, events, merged, spans)
+        if hasattr(self.adapter, "scan_projectiles"):
+            self.plan_rocketcam(session, top, events, merged, spans)
         total = sum(dur for _, dur in spans.values())
         chosen = sum(w[1] - w[0] for ws in merged.values() for w in ws if len(w) == 2)
         log(f"plan: {len(cands)} candidate shots; rendering the best {len(top)}: {chosen:.0f} s of {total:.0f} s recorded "
@@ -138,6 +145,105 @@ class Pipeline:
         return cfg
 
     @staticmethod
+    def special_shots(shots, specials, tracks, media, events, cfg):
+        """A shot for each slow-motion multi-kill or rocket cam that no candidate shows from the eyes of
+        the player who made it: the director gives each moment one camera, which may follow someone else."""
+        from .director import Shot
+        d = cfg["director"]
+        gap = float((d.get("tags") or {}).get("chain_gap_seconds", 3.0))
+        chains = highlights.multikills(events, gap)
+        by_cam = {tr.index: tr for tr in tracks}
+        out = []
+        for r in specials:
+            tr = by_cam.get(r["camera"])
+            if not tr:
+                continue
+            if r["style"] == "rocket":
+                actor, first, last = r["meta"].get("actor"), r["meta"].get("kill"), r["meta"].get("kill")
+            else:
+                c = next((c for c in chains if r["t_in"] <= c[0].t and c[-1].t <= r["t_out"]), None)
+                if not c:
+                    continue
+                actor, first, last = c[0].actor, c[0].t, c[-1].t
+            if not actor or first is None:
+                continue
+            if any(s.camera == r["camera"] and s.following == actor and s.t_in <= first - 0.5 and last + 0.3 <= s.t_out
+                   for s in shots + out):
+                continue
+            clip = next(((st, mid) for st, mid in tr.media if mid in media and st <= first - 1 and last + 1 <= st + media[mid][1]), None)
+            if not clip or tr.following_at(first) != actor:
+                continue
+            st, mid = clip
+            fs, fe = tr.follow_span(first)
+            a = max(st, fs, first - float(d.get("special_lead_seconds", 6.0)))
+            b = min(st + media[mid][1], fe, last + float(d.get("special_tail_seconds", 3.0)))
+            if b - a < 4:
+                continue
+            evs = [e for e in events if a <= e.t <= b and actor in (e.actor, e.target) and e.text()]
+            path, _, audio = media[mid]
+            peak = max((e for e in evs if e.actor == actor), key=lambda e: e.score, default=None)
+            if not peak:
+                continue
+            out.append(Shot(camera=tr.index, role=tr.role, following=actor, media_id=mid, video=path, has_audio=audio,
+                            media_start=st, t_in=a, t_out=b, events=evs, peak=peak,
+                            score=sum(e.score for e in evs if e.actor == actor)))
+        return out
+
+    @staticmethod
+    def boost_specials(shots, specials, cfg):
+        """Raise candidate shots that hold a rendered slow-motion multi-kill or rocket cam of the player
+        they follow, so the moments rendered for them reach the cut."""
+        d = cfg["director"]
+        bonus = {"eyes_slow": float((d.get("slowmo") or {}).get("shot_bonus", 0)),
+                 "rocket": float((d.get("rocketcam") or {}).get("shot_bonus", 0))}
+        for s in shots:
+            add = 0.0
+            for st in ("eyes_slow", "rocket"):
+                for r in specials:
+                    if r["style"] != st or r["camera"] != s.camera:
+                        continue
+                    if st == "rocket":
+                        k = r["meta"].get("kill")
+                        ok = k and s.t_in <= k <= s.t_out and r["meta"].get("actor") == s.following
+                    else:
+                        ok = s.t_in <= r["t_in"] and r["t_out"] <= s.t_out + 0.5
+                    if ok:
+                        add += bonus[st]
+                        break
+            s.score += add
+
+    @staticmethod
+    def pick_slowmo(shots, slows, tags):
+        """shot index -> the slow-motion clip to put inside it: a rendered slow window holding all the
+        kills of a confirmed multi-kill made by the player the shot follows."""
+        out = {}
+        for tg in tags:
+            n = tg.get("shot")
+            if n is None or not tg.get("confirmed") or n in out:
+                continue
+            s = shots[n]
+            for r in slows:
+                if r["camera"] == s.camera and r["t_in"] <= tg["kills"][0] and tg["kills"][-1] <= r["t_out"] \
+                        and s.t_in <= r["t_in"] and r["t_out"] <= s.t_out + 0.5:
+                    out[n] = {**r, "t_out": min(r["t_out"], s.t_out), "tag": tg}
+                    break
+        return out
+
+    @staticmethod
+    def pick_rocketcam(shots, rockets, cfg):
+        """shot index -> the rocket cam clip to show right after it (a kill the shot shows), best shots first."""
+        rc = cfg["director"].get("rocketcam") or {}
+        found = {}
+        for n, s in enumerate(shots):
+            for r in rockets:
+                k = r["meta"].get("kill")
+                if r["camera"] == s.camera and k and s.t_in <= k <= s.t_out + 0.5 and r["meta"].get("actor") == s.following:
+                    if n not in found or r["meta"].get("flight", 0) > found[n]["meta"].get("flight", 0):
+                        found[n] = r
+        best = sorted(found, key=lambda n: -shots[n].score)[:int(rc.get("count", 3))]
+        return {n: found[n] for n in best}
+
+    @staticmethod
     def pick_replays(shots, replays, cfg):
         """shot index -> the replay to show right after it: a replay of the shot's own big play,
         for the best `director.replays.count` shots."""
@@ -154,6 +260,67 @@ class Pipeline:
                     break
         best = sorted(found, key=lambda n: -shots[n].score)[:int(rp["count"])]
         return {n: found[n] for n in best}
+
+    def plan_slowmo(self, top, events, merged, spans):
+        """Slow-motion windows, first person: from a little before the first kill of a double or triple
+        kill to just after the last, for the player the shot follows. The edit uses only the ones the
+        AI confirms (highlights.confirm)."""
+        sm = self.cfg["director"].get("slowmo") or {}
+        if not sm.get("enabled"):
+            return
+        gap = float((self.cfg["director"].get("tags") or {}).get("chain_gap_seconds", 3.0))
+        done = set()
+        for s in top:
+            for c in highlights.multikills(events, gap):
+                if c[0].actor != s.following or not (s.t_in <= c[0].t and c[-1].t <= s.t_out):
+                    continue
+                key = (s.media_id, round(c[0].t, 1))
+                if key in done:
+                    continue
+                done.add(key)
+                a = max(0.0, c[0].t - float(sm["before_seconds"]) - s.media_start)
+                b = min(spans[s.media_id][1], c[-1].t + float(sm["after_seconds"]) - s.media_start)
+                merged.setdefault(s.media_id, []).append((a, b, "eyes_slow"))
+
+    def plan_rocketcam(self, session, top, events, merged, spans):
+        """Rocket cam windows: for rocket kills by the player a top shot follows, find the rocket in the
+        demo (adapter.scan_projectiles) and steer the camera behind it, slowed, to the impact."""
+        rc = self.cfg["director"].get("rocketcam") or {}
+        if not rc.get("enabled"):
+            return
+        from .adapters.xonotic import rocketcam
+        gap = float((self.cfg["director"].get("tags") or {}).get("chain_gap_seconds", 3.0))
+        in_multi = {id(e) for c in highlights.multikills(events, gap) for e in c}
+        want, seen = [], set()
+        for s in sorted(top, key=lambda s: -s.score):
+            for e in events:
+                if e.type == ev.KILL and e.weapon in rc["weapons"] and e.actor == s.following and s.t_in <= e.t <= s.t_out \
+                        and (s.media_id, round(e.t, 1)) not in seen:
+                    seen.add((s.media_id, round(e.t, 1)))
+                    want.append((0 if id(e) in in_multi else 1, -s.score, e, s))
+        want = sorted(want, key=lambda w: w[:2])[:int(rc["scan_max"])]
+        by_demo = {}
+        for _, _, e, s in want:
+            by_demo.setdefault(s.media_id, []).append((e, s))
+        fps, made = int(self.cfg["render"]["fps"]), 0
+        for demo, items in by_demo.items():
+            rel = [e.t - s.media_start for e, s in items]
+            log(f"rocket cam: looking for {len(rel)} rocket(s) in {demo}")
+            samples = self.adapter.scan_projectiles(session, demo, rel)
+            for (e, s), k in zip(items, rel):
+                tr = rocketcam.pick(samples, k, min_flight=float(rc["min_flight_seconds"]))
+                if not tr:
+                    continue
+                flight = tr["end"] - tr["spawn"]
+                slow = max(float(rc["min_speed"]), min(float(rc["max_speed"]), flight / float(rc["flight_video_seconds"])))
+                kf = rocketcam.keyframes(tr, fps, slow, back=float(rc["behind"]), up=float(rc["above"]),
+                                         hold=float(rc["hold_video_seconds"]) * slow)
+                merged.setdefault(demo, []).append((round(tr["spawn"] - 0.02, 3), round(kf[-1][0] + 0.02, 3), "rocket",
+                                                    {"keyframes": kf, "slowmo": round(slow, 3), "kill": round(e.t, 2),
+                                                     "actor": e.actor, "target": e.target, "flight": round(flight, 2)}))
+                made += 1
+                log(f"rocket cam: {e.actor} -> {e.target}, rocket flew {flight:.2f} s, shown at {slow:.2f}x")
+        log(f"rocket cam: {made} of {len(want)} rocket kills have a flight to follow")
 
     def edit(self, session):
         cfg, E = self.cfg, self.cfg["edit"]
@@ -175,21 +342,37 @@ class Pipeline:
                         new += [(st + sg["a"], sg["id"]) for sg in segs[mid] if sg["id"] in media and not sg.get("style")]
                         recording_start.update({sg["id"]: st for sg in segs[mid]})
                         replays += [{"camera": tr.index, "t_in": st + sg["a"], "t_out": st + sg["b"], "style": sg["style"],
-                                     "video": media[sg["id"]][0]} for sg in segs[mid] if sg["id"] in media and sg.get("style")]
+                                     "video": media[sg["id"]][0], "meta": sg.get("meta") or {}}
+                                    for sg in segs[mid] if sg["id"] in media and sg.get("style")]
                     else:
                         new.append((st, mid))
                 tr.media = sorted(new)
         log(f"edit: {len(events)} events, {len(tracks)} cameras, {len(media)} clips")
         cfg = self.match_render(cfg, media)
-        rerank = None
+        ai_rerank = None
         if cfg["director"]["ai"]["enabled"]:
             from . import ai_director
-            rerank = lambda shots: ai_director.rerank(shots, cfg, session.path("work"))
+            ai_rerank = lambda shots: ai_director.rerank(shots, cfg, session.path("work"))
+        specials = [r for r in replays if r["style"] in ("eyes_slow", "rocket")]
+
+        def rerank(shots):
+            shots += self.special_shots(shots, specials, tracks, media, events, cfg)
+            self.boost_specials(shots, specials, cfg)
+            if ai_rerank:
+                ai_rerank(shots)
         shots = Director(cfg, recording_start).plan(events, tracks, media, rerank)
         if not shots:
             raise SystemExit("no shots: no camera was on a scoring player (try director.require_camera_on_actor=false)")
         log(f"{len(shots)} shots, {sum(s.duration for s in shots):.0f} s of match")
+        slows = [r for r in replays if r["style"] == "eyes_slow"]
+        rockets = [r for r in replays if r["style"] == "rocket"]
+        replays = [r for r in replays if r["style"] not in ("eyes_slow", "rocket")]
         replay_after = self.pick_replays(shots, replays, cfg)
+        # tag every kill and multi-kill; the local AI checks each multi-kill can be seen before it is slowed down
+        moment_tags = highlights.confirm(highlights.tag(events, cfg), shots, cfg, session.path("work", "tags"), log=log)
+        json.dump(moment_tags, open(session.path("tags.json"), "w"), indent=1, ensure_ascii=False)
+        slow_in = self.pick_slowmo(shots, slows, moment_tags)
+        rocket_after = self.pick_rocketcam(shots, rockets, cfg)
 
         track = music.pick(cfg, cfg["director"]["seed"])
         ed = Editor(cfg, self.host, session.path("work"))
@@ -199,13 +382,38 @@ class Pipeline:
         if E["intro_card"]:
             sub = " · ".join(str(x) for x in (target.get("mode"), target.get("map"), session.meta.get("created", "")[:10]) if x)
             parts.append(ed.card("intro", f"{title}\n{sub}\nDIRECTOR'S CUT", E["intro_seconds"]))
+        shot_part = []
         for n, s in enumerate(shots):
             tag = exports.shot_tag(n, s, session, cfg["game"])
-            path, d = ed.shot(n, s, exports.mp4_metadata(tag) if cfg["export"]["mp4_metadata"] else None)
+            meta = exports.mp4_metadata(tag) if cfg["export"]["mp4_metadata"] else None
+            shot_part.append(len(parts))
+            sl = slow_in.get(n)
+            if sl:  # the multi-kill in slow motion, inside the shot: normal speed up to it and after it
+                tg = sl["tag"]
+                d = 0.0
+                if sl["t_in"] - s.t_in > 0.5:
+                    path, d1 = ed.shot(n, replace(s, t_out=sl["t_in"]), meta, name=f"shot{n:02d}a")
+                    parts.append(path); d += d1
+                path, d2 = ed.replay(n, sl, s, label="SLOW MOTION", text=f"{s.following}: {tg['type'].replace('_', ' ').upper()}",
+                                     name=f"shot{n:02d}b", fade=False)
+                parts.append(path); d += d2
+                if s.t_out - sl["t_out"] > 0.5:
+                    path, d3 = ed.shot(n, replace(s, t_in=sl["t_out"]), None, name=f"shot{n:02d}c")
+                    parts.append(path); d += d3
+                log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}  "
+                    f"(slow motion {sl['t_in'] - s.t_in:.1f}-{sl['t_out'] - s.t_in:.1f} s: {tg['type']})")
+            else:
+                path, d = ed.shot(n, s, meta)
+                parts.append(path)
+                log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}")
             tag["output"] = {"file": os.path.basename(path), "duration": round(d, 2)}
-            parts.append(path)
             tags.append(tag)
-            log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}")
+            rk = rocket_after.get(n)
+            if rk:
+                m = rk["meta"]
+                path, rd = ed.replay(n, rk, s, label="ROCKET CAM", text=f"{m.get('actor')} > {m.get('target')}", skip=0.1, name=f"rocket{n:02d}")
+                parts.append(path)
+                log(f"  rocket{n:02d} {m.get('actor')} > {m.get('target')}  rocket flew {m.get('flight')} s  {rd:4.1f}s")
             r = replay_after.get(n)
             if r:
                 path, rd = ed.replay(n, r, s)
@@ -220,9 +428,8 @@ class Pipeline:
 
         joined = session.path("work", "joined.mp4")
         starts = ed.join(parts, joined)
-        offset = 1 if E["intro_card"] else 0
         for i, tag in enumerate(tags):
-            tag["output"]["start"] = round(starts[i + offset], 2)
+            tag["output"]["start"] = round(starts[shot_part[i]], 2)
         chap = session.path("work", "chapters.txt") if cfg["export"]["chapters"] else None
         if chap:
             exports.chapters(chap, title, tags)
@@ -254,7 +461,7 @@ class Pipeline:
                "video": "directors_cut.mp4", "duration": round(duration(final), 2),
                "music": {k: track[k] for k in ("title", "artist", "license", "source")} if track else None,
                "players": [{**p, "handle": exports.handle(p["name"])} for p in self.adapter.players(session)],
-               "scoreboard": board, "shots": tags, "config": cfg}
+               "scoreboard": board, "shots": tags, "tags": moment_tags, "config": cfg}
         json.dump(cut, open(session.path("cut.json"), "w"), indent=2, ensure_ascii=False)
         X = cfg["export"]
         if X["events_jsonl"]:

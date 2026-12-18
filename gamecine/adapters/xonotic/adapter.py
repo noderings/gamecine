@@ -22,7 +22,7 @@ import zipfile
 
 from ..base import Capabilities, CameraTrack, GameAdapter, Target
 from ... import live
-from . import camera_styles, feed
+from . import camera_styles, feed, rocketcam
 
 DOWNLOAD = "https://dl.xonotic.org/xonotic-0.8.6.zip"
 HOME = os.path.expanduser("~/gamecine")
@@ -308,10 +308,36 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
             evs = feed.parse(open(self._log(session, cam), encoding="utf-8", errors="replace").read().splitlines())
             if len(evs) > len(best):
                 best = evs
-        return best
+        return self._refine_times(session, best)
+
+    def _refine_times(self, session, events):
+        """The kill feed has whole seconds; the sync pass saw each kill message on a demo's own clock to a
+        fraction of a second. Use that (median over the demos that saw it) when it is within 1.5 s."""
+        path = session.path("render", "sync.json")
+        if not os.path.exists(path):
+            return events
+        sync, off = json.load(open(path)), self._offsets(session)
+        starts = {}
+        for cam in session.meta["cameras"]:
+            for line in open(self._log(session, cam), encoding="utf-8", errors="replace"):
+                line = feed.ANSI.sub("", line).rstrip()
+                t = feed.clock(line)
+                m = re.match(r"Auto-recording to (.+)\.dem\.", feed.TS.sub("", line)) if t is not None else None
+                if m and m.group(1) in sync:
+                    starts[m.group(1)] = t + off.get(m.group(1), 0.0)
+        seen = {}
+        for demo, v in sync.items():
+            if demo in starts:
+                for rel, text in v["kills"]:
+                    seen.setdefault(text, []).append(starts[demo] + rel)
+        for e in events:
+            ts = sorted(x for x in seen.get(e.raw.get("line"), []) if abs(x - e.t) <= 1.5)
+            if ts:
+                e.t = ts[len(ts) // 2]
+        return events
 
     def cameras(self, session):
-        tracks = []
+        tracks, off = [], self._offsets(session)
         for cam in session.meta["cameras"]:
             tr = CameraTrack(cam["index"], cam["role"])
             failed = []
@@ -332,6 +358,7 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                 if m:
                     failed.append((t, m.group(1)))
             tr.follows = [(t, p) for t, p in tr.follows if p is None or not any(p == fp and 0 <= ft - t <= 3 for ft, fp in failed)]
+            tr.media = [(t + off.get(m, 0.0), m) for t, m in tr.media]  # when the demo's clock really starts
             tracks.append(tr)
         return tracks
 
@@ -366,7 +393,7 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
     def media_spans(self, session):
         """Each recording's (start, length) on the capture clock, from the camera logs alone (before any render):
         a recording runs until the camera's next recording, its CAPTURE_STOPPED or the last line of its log."""
-        spans = {}
+        spans, off = {}, self._offsets(session)
         for cam in session.meta["cameras"]:
             starts, last, stop, ends = [], None, None, []
             for line in open(self._log(session, cam), encoding="utf-8", errors="replace"):
@@ -389,7 +416,8 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
                 # until the match ends; else the demo stops a few seconds before the log shows
                 length = (over[0] - t - 1.0) if over else (end - t - 6.0)
                 if os.path.exists(os.path.join(self.data, demo + ".dem")):
-                    spans[demo] = (t, max(0.0, float(length)))
+                    o = off.get(demo, 0.0)
+                    spans[demo] = (t + o, max(0.0, float(length) - o))
         return spans
 
     def render(self, session, windows=None):
@@ -453,9 +481,26 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
              'alias gc_rec_2 "cl_capturevideo 0; echo GC_DEMO_ENDED; gc_end"']
         reset = {**camera_styles.RESET, "viewsize": 120 if self.cfg["render"]["hide_hud"] else 100}
         L.append('alias gc_unstyle "' + "; ".join(f"{k} {v}" for k, v in reset.items()) + '"')
+        kfdir = os.path.join(self.data, "gc_kf")
+        os.makedirs(kfdir, exist_ok=True)
         for k, w in enumerate(wins, 1):
             a, b = w[0], w[1]
-            style = camera_styles.commands(w[2] if len(w) > 2 else None)
+            extra = w[3] if len(w) > 3 else None
+            if extra and extra.get("keyframes"):
+                # a camera we steer: one console file per rendered frame, run when the demo clock reaches it
+                kfs = extra["keyframes"]
+                files = re.sub(r"[^A-Za-z0-9_]", "", prefix) + f"{k}"   # unique across parallel renders
+                tag = f"k{k}"   # console alias names are limited to 32 characters
+                for i, (t, pos, ang) in enumerate(kfs):
+                    open(os.path.join(kfdir, f"{files}_{i}.cfg"), "w").write(rocketcam.keyframe_cfg(pos, ang))
+                    nxt = f"gc_{tag}_{i + 1}" if i + 1 < len(kfs) else ""
+                    L += [f'alias gc_{tag}_{i} "set gc_ks 2; cl_cmd rpn /gc_ks time gc_t0 {t:.4f} add ge def; gc_{tag}_{i}b"',
+                          f'alias gc_{tag}_{i}b "gc_{tag}_{i}_$gc_ks"', f'alias gc_{tag}_{i}_0 "defer 0 gc_{tag}_{i}"',
+                          f'alias gc_{tag}_{i}_1 "exec gc_kf/{files}_{i}.cfg; {nxt}"', f'alias gc_{tag}_{i}_2 ""']
+                style = (f"slowmo {extra['slowmo']:.3f}; viewsize 120; crosshair 0; camera_enable 1; camera_free 1; "
+                         f"camera_look_player 0; camera_mouse_threshold 100000; camera_speed_attenuation 1; exec gc_kf/{files}_0.cfg; gc_{tag}_0")
+            else:
+                style = camera_styles.commands(w[2] if len(w) > 2 else None)
             L.append(f'alias gc_style_{k} "{style}"' if style else f'alias gc_style_{k} ""')
             nxt = f"gc_start_{k + 1}" if k < len(wins) else "gc_end"
             L.append(f'alias gc_start_{k} "set gc_k {k}; alias gc_style gc_style_{k}; cl_cmd rpn /gc_pre gc_t0 {max(0.0, a - 3):.2f} add def; '
@@ -498,7 +543,9 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
             for n, ps in enumerate(passes):
                 prefix = demo + ("__w" if n == 0 else f"__p{n}w")
                 segs = [{"id": f"{prefix}{k}", "a": round(w[0], 2), "b": round(w[1], 2),
-                         **({"style": w[2]} if len(w) > 2 and w[2] else {})} for k, w in enumerate(ps, 1)]
+                         **({"style": w[2]} if len(w) > 2 and w[2] else {}),
+                         **({"meta": {x: y for x, y in w[3].items() if x != "keyframes"}} if len(w) > 3 and w[3] else {})}
+                        for k, w in enumerate(ps, 1)]
                 segments[demo] += segs
                 jobs.append((demo, n, ps, prefix, segs))
         running = []
@@ -586,3 +633,119 @@ alias capstop "stop; echo CAPTURE_STOPPED; disconnect; defer 2 quit"
         subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", vids[-1]] + q +
                        ["-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", session.path("render", demo + ".mp4")], check=True)
         shutil.copy2(os.path.join(self.data, demo + ".dem"), session.path("raw", demo + ".dem"))
+
+    # ------------------------------------------------------------ demo clock sync and entity scans
+
+    @staticmethod
+    def _timed_script(steps):
+        """Console script: after the demo loads, run each step's commands when the demo clock reaches
+        load time + its seconds (steps in order), then quit. Fast-forwards with drawing off before the first."""
+        L = ["// gamecine: timed console steps on the demo clock", "set gc_loaded 0", "set gc_s 0",
+             'alias gc_w "set gc_loaded 0; cl_cmd rpn /gc_loaded 1 def; gc_w2"', 'alias gc_w2 "gc_w_$gc_loaded"',
+             'alias gc_w_0 "defer 0.02 gc_w"',
+             'alias gc_w_1 "cl_cmd rpn /gc_t0 time def; echo GC_LOADED; cl_cmd rpn gc_t0; slowmo 40; r_render 0; gc_at1"',
+             'alias gc_wait "set gc_s 2; cl_cmd rpn /gc_s time gc_T ge def; gc_wait2"', 'alias gc_wait2 "gc_wait_$gc_s"',
+             'alias gc_wait_0 "defer 0 gc_wait"', 'alias gc_wait_1 "gc_then"', 'alias gc_wait_2 "echo GC_DEMO_ENDED; defer 0.5 quit"']
+        for i, (t, cmd) in enumerate(steps, 1):
+            L.append(f'alias gc_do{i} "{cmd}; gc_at{i + 1}"')
+            L.append(f'alias gc_at{i} "cl_cmd rpn /gc_T gc_t0 {t:.3f} add def; alias gc_then gc_do{i}; gc_wait"')
+        L.append(f'alias gc_at{len(steps) + 1} "echo GC_ALL_DONE; defer 0.5 quit"')
+        return "\n".join(L) + "\n"
+
+    def _run_script(self, session, demo, steps, name, timeout=1800):
+        """Play `demo` with timed console steps (no sound, small window); returns the console log text."""
+        script = f"gc_{name}_{re.sub(r'[^A-Za-z0-9_]', '', demo[-40:])}.cfg"
+        open(os.path.join(self.data, script), "w").write(self._timed_script(steps))
+        lf = session.path("render", f"{demo}.{name}.log")
+        p = self._start(["+set", "sys_usenoclockbutbenchmark", "1", "+exec", "gamecine_render.cfg", "+vid_width", "640",
+                         "+vid_height", "360", "+exec", script, "+playdemo", demo, "+gc_w"],
+                        lf, 640, 360, sound=False, instance=f"{name}{demo[-12:]}")
+        try:
+            p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.terminate()
+            p.wait()
+        return open(lf, encoding="utf-8", errors="replace").read()
+
+    def sync(self, session):
+        """Line up each demo's own clock with the capture clock. A camera's log says when it started
+        recording, but the demo's clock starts only once the map has downloaded and loaded, often 20 s
+        later. Play each demo fast with drawing off, note the demo time of every kill message, match the
+        messages to the kill feed, and keep the offset (and the exact kill times) in render/sync.json."""
+        path = session.path("render", "sync.json")
+        sync = json.load(open(path)) if os.path.exists(path) else {}
+        spans = self.media_spans(session)
+        events = [e for e in self.events(session) if e.raw.get("line")]
+        todo = [(d, st, length) for d, (st, length) in spans.items() if d not in sync]
+
+        def one(item):
+            demo, st, length = item
+            t, steps = 0.5, [(0.3, "slowmo 1")]  # faster game steps blur the kill times to whole seconds
+            while t < length + 40:
+                steps.append((round(t, 2), "cl_cmd rpn time"))
+                t += 0.2
+            text = self._run_script(session, demo, steps, "sync")
+            t0, now, kills = None, None, []
+            for line in text.split("\n"):
+                line = feed.ANSI.sub("", line).rstrip()
+                m = re.search(r"still on stack: ([-\d.e]+)", line)
+                if m:
+                    t0 = float(m.group(1)) if t0 is None else t0
+                    now = float(m.group(1))
+                    continue
+                if now is None:
+                    continue
+                s = feed.SPREE_END.sub("", line).strip()
+                if any(k.match(s) for k in feed.KILL) or feed.MULTI.match(s):
+                    kills.append((round(now - t0, 2), s))
+            offset, n_match = self._match_offset(kills, events, st)
+            print(f"  sync {demo}: demo clock starts {offset if offset is not None else '?'} s after the log "
+                  f"({n_match} of {len(kills)} kill messages matched)", flush=True)
+            return demo, {"offset": offset, "matched": n_match, "kills": kills}
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for demo, res in pool.map(one, todo):
+                sync[demo] = res
+                json.dump(sync, open(path, "w"), indent=1, ensure_ascii=False)
+        return sync
+
+    @staticmethod
+    def _match_offset(kills, events, st):
+        """The offset most kill messages agree on (the feed has whole seconds, and the same message
+        can repeat, so each message votes for every offset it could mean)."""
+        cands = [[e.t - st - rel for e in events if e.raw["line"] == s and -5 <= e.t - st - rel <= 90] for rel, s in kills]
+        best, support = None, []
+        for c in {round(x, 1) for cs in cands for x in cs}:
+            near = [min(cs, key=lambda x: abs(x - c)) for cs in cands if cs and min(abs(x - c) for x in cs) <= 1.0]
+            if len(near) > len(support):
+                best, support = c, near
+        if not support:
+            return None, 0
+        support.sort()
+        return round(support[len(support) // 2], 2), len(support)
+
+    def _offsets(self, session):
+        path = session.path("render", "sync.json")
+        if not os.path.exists(path):
+            return {}
+        sync = json.load(open(path))
+        known = sorted(v["offset"] for v in sync.values() if v.get("offset") is not None)
+        fallback = known[len(known) // 2] if known else 0.0
+        return {d: (v["offset"] if v.get("offset") is not None else fallback) for d, v in sync.items()}
+
+    def scan_projectiles(self, session, demo, kills):
+        """kills: demo seconds (from load) of kills. Returns rocketcam samples with times from load."""
+        from . import rocketcam
+        text = self._run_script(session, demo, rocketcam.scan_steps(kills), "scan")
+        m = re.search(r"GC_LOADED.*?still on stack: ([-\d.e]+)", text, re.S)
+        t0 = float(m.group(1)) if m else 0.0
+        out = [(t - t0, vo, pl, pr) for t, vo, pl, pr in rocketcam.parse(text)]
+        for _, _, _, pr in out:
+            for p in pr:
+                p["spawn"] -= t0
+        try:
+            os.remove(session.path("render", f"{demo}.scan.log"))  # 100+ MB of entity dumps
+        except OSError:
+            pass
+        return out

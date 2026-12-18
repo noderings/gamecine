@@ -86,7 +86,7 @@ class Editor:
 
     # ------------------------------------------------------------ shots
 
-    def shot(self, n, s, metadata=None):
+    def shot(self, n, s, metadata=None, name=None):
         """Render one shot; returns (path, duration)."""
         dur = s.duration
         overlays = []
@@ -111,7 +111,7 @@ class Editor:
         vf = overlays + ([f"fade=t=in:st=0:d={d}", f"fade=t=out:st={max(0, total - d):.3f}:d={d}"] if dip else [])
         af = f",afade=t=in:st=0:d={d},afade=t=out:st={max(0, total - d):.3f}:d={d}" if dip else ""
         fc += f"[v]{','.join(vf) or 'null'}[vout];{ain}volume={self.A['game_volume']}{af}[aout]"
-        out = os.path.join(self.work, f"shot{n:02d}.mp4")
+        out = os.path.join(self.work, f"{name or f'shot{n:02d}'}.mp4")
         meta = []
         for k, v in (metadata or {}).items():
             meta += ["-metadata", f"{k}={v}"]
@@ -122,21 +122,22 @@ class Editor:
                 os.remove(os.path.join(self.work, f))
         return out, duration(out)
 
-    def replay(self, n, r, s):
-        """The shot's big play again: a slowed, third-person clip rendered by the game. Returns (path, duration)."""
-        play = s.peak.text() if s.peak else s.following
-        overlays = [drawtext(self._txt(f"r{n}_label.txt", "REPLAY"), 28, 28, int(self.H / 22), color="0xffd400"),
+    def replay(self, n, r, s, label="REPLAY", text=None, skip=0.0, name=None, fade=True):
+        """A clip the game rendered slowed down (a replay, a rocket cam, a slow-motion multi-kill).
+        Returns (path, duration)."""
+        play = text or (s.peak.text() if s.peak else s.following)
+        overlays = [drawtext(self._txt(f"r{n}_label.txt", label), 28, 28, int(self.H / 22), color="0xffd400"),
                     drawtext(self._txt(f"r{n}_play.txt", play), 28, 28 + int(self.H / 14), int(self.H / 36))]
-        total = duration(r["video"])
-        d = min(0.4, total / 4)
+        total = duration(r["video"]) - skip
+        d = min(0.4, total / 4) if fade else 0.0
         audio = self.A["game_sound"] and has_audio(r["video"])
-        inputs = ["-i", r["video"]] + ([] if audio else ["-f", "lavfi", "-t", f"{total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"])
+        inputs = ["-ss", f"{skip:.3f}", "-i", r["video"]] + ([] if audio else ["-f", "lavfi", "-t", f"{total:.3f}", "-i", "anullsrc=r=48000:cl=stereo"])
         vf = [f"scale={self.W}:{self.H}:flags=lanczos,setsar=1", f"fps={self.fps}"] + overlays + \
-             [f"fade=t=in:st=0:d={d}", f"fade=t=out:st={max(0, total - d):.3f}:d={d}"]
+             ([f"fade=t=in:st=0:d={d}", f"fade=t=out:st={max(0, total - d):.3f}:d={d}"] if fade else [])
         ain = "[0:a]" if audio else "[1:a]"
-        fc = (f"[0:v]{','.join(vf)}[vout];{ain}volume={self.A['game_volume'] * float(self.A.get('replay_volume', 0.5))},"
-              f"afade=t=in:st=0:d={d},afade=t=out:st={max(0, total - d):.3f}:d={d}[aout]")
-        out = os.path.join(self.work, f"replay{n:02d}.mp4")
+        af = f",afade=t=in:st=0:d={d},afade=t=out:st={max(0, total - d):.3f}:d={d}" if fade else ""
+        fc = f"[0:v]{','.join(vf)}[vout];{ain}volume={self.A['game_volume'] * float(self.A.get('replay_volume', 0.5))}{af}[aout]"
+        out = os.path.join(self.work, f"{name or f'replay{n:02d}'}.mp4")
         ff(inputs + ["-filter_complex", fc, "-map", "[vout]", "-map", "[aout]"] + self.venc +
            ["-pix_fmt", "yuv420p", "-r", str(self.fps)] + self.aenc + [out])
         for f in os.listdir(self.work):

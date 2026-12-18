@@ -94,11 +94,11 @@ def ensure_server(host, model, wait=30):
         _http(host, "/api/pull", {"model": model, "stream": False}, timeout=3600)
 
 
-def ask(host, model, prompt, images, timeout):
+def ask(host, model, prompt, images, timeout, schema=None):
     r = _http(host, "/api/chat", {
         "model": model,
         "messages": [{"role": "user", "content": prompt, "images": images}],
-        "format": SCHEMA,
+        "format": schema or SCHEMA,
         "stream": False,
         "think": False,
         "keep_alive": "5m",

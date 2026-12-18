@@ -183,18 +183,19 @@ class ReplayTest(unittest.TestCase):
         ad = XonoticAdapter(config.load(None, []), Host())
         script = ad._seek_script([(10, 20), (30, 40, "wide")], "d__w")
         self.assertIn('alias gc_style_2 "slowmo 0.35; chase_active 1', script)
+        self.assertNotIn("chase_front 1", script)
         self.assertIn('alias gc_style_1 ""', script)
         self.assertIn("gc_unstyle", script)
 
     def test_pick_replays_matches_the_shots_big_play(self):
         from gamecine.pipeline import Pipeline
         from gamecine.director import Shot
-        cfg = config.load(None, ["director.replays.count=1"])
+        cfg = config.load(None, ["director.replays.count=1", "director.replays.enabled=true"])
         peak = ev.Event(t=105, type=ev.KILL, actor="A", target="B")
         mk = lambda score, cam: Shot(cam, "action", "A", "m", "v", True, 0, 90, 120, [peak], peak, score)
         shots = [mk(5, 1), mk(9, 2)]
         replays = [{"camera": 1, "t_in": 101.5, "t_out": 106, "style": "wide", "video": "x"},
-                   {"camera": 2, "t_in": 101.5, "t_out": 106, "style": "front", "video": "y"}]
+                   {"camera": 2, "t_in": 101.5, "t_out": 106, "style": "wide", "video": "y"}]
         self.assertEqual(Pipeline.pick_replays(shots, replays, cfg), {1: replays[1]})
 
 
@@ -207,3 +208,43 @@ class MapStartTest(unittest.TestCase):
         shots = Director(cfg, {"rec__w1": 0}).candidates([kill], [tr], media)
         self.assertLessEqual(shots[0].t_in, 104)
         self.assertEqual(Director(cfg).candidates([kill], [tr], media), [])  # the old behaviour: the play was cut away
+
+
+
+class MomentTest(unittest.TestCase):
+    def _k(self, t, a="A", b="B"):
+        return ev.Event(t=t, type=ev.KILL, actor=a, target=b, weapon="rocket")
+
+    def test_double_and_triple_kills(self):
+        from gamecine import highlights
+        evs = [self._k(10), self._k(12, b="C"), self._k(30), self._k(40), self._k(41.5, b="C"), self._k(43, b="D"), self._k(44, a="X")]
+        chains = highlights.multikills(evs, 3.0)
+        self.assertEqual([len(c) for c in chains], [2, 3])
+        tags = highlights.tag(evs, config.load(None, []))
+        self.assertEqual([t["type"] for t in tags if t["type"] != "kill"], ["double_kill", "triple_kill"])
+
+    def test_slowmo_goes_inside_the_shot_of_a_confirmed_multikill(self):
+        from gamecine.pipeline import Pipeline
+        from gamecine.director import Shot
+        s = Shot(1, "action", "A", "m", "v", True, 0, 0, 40)
+        tag = {"type": "double_kill", "kills": [20, 22], "shot": 0, "confirmed": True}
+        slow = {"camera": 1, "t_in": 18.5, "t_out": 22.6, "style": "eyes_slow", "video": "x", "meta": {}}
+        self.assertEqual(Pipeline.pick_slowmo([s], [slow], [tag])[0]["t_in"], 18.5)
+        self.assertEqual(Pipeline.pick_slowmo([s], [slow], [{**tag, "confirmed": False}]), {})
+
+
+class RocketCamTest(unittest.TestCase):
+    def test_pick_and_follow_the_rocket_that_killed(self):
+        from gamecine.adapters.xonotic import rocketcam
+        shooter, victim = (0, 0, 0), (1000, 0, 0)
+        samples = []
+        for i in range(12):
+            t = 10 + i * 0.05
+            proj = [{"edict": 5, "kind": "rocket", "origin": (i * 90.0, 0, 0), "spawn": 10.0}] if i < 11 else []
+            samples.append((t, shooter, {1: (0, 0, -35), 2: victim}, proj))
+        tr = rocketcam.pick(samples, 10.5)
+        self.assertIsNotNone(tr)
+        kf = rocketcam.keyframes(tr, 30, 0.2)
+        self.assertLess(kf[0][1][0], kf[len(kf) // 3][1][0])   # the camera moves along the flight
+        self.assertAlmostEqual(kf[5][2][1], 0.0, places=3)      # and looks along it (+x)
+        self.assertIn("current_camera_offset", rocketcam.keyframe_cfg(kf[0][1], kf[0][2]))

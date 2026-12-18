@@ -84,15 +84,39 @@
     ],
     "map_start_skip_seconds": 15.0,
     "replays": {
-      "enabled": true,
+      "enabled": false,
       "count": 3,
       "render_count": 6,
       "before_seconds": 3.5,
       "after_seconds": 1.0,
       "styles": [
-        "wide",
-        "front"
+        "wide"
       ]
+    },
+    "tags": {
+      "chain_gap_seconds": 3.0
+    },
+    "slowmo": {
+      "enabled": true,
+      "before_seconds": 1.5,
+      "after_seconds": 0.6,
+      "shot_bonus": 15
+    },
+    "rocketcam": {
+      "enabled": true,
+      "weapons": [
+        "rocket"
+      ],
+      "count": 3,
+      "scan_max": 8,
+      "min_flight_seconds": 0.15,
+      "flight_video_seconds": 3.0,
+      "min_speed": 0.08,
+      "max_speed": 0.3,
+      "hold_video_seconds": 2.0,
+      "behind": 120,
+      "above": 22,
+      "shot_bonus": 8
     }
   },
   "edit": {

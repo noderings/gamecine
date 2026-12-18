@@ -14,16 +14,15 @@ STYLES = {
     "eyes_slow": {"slowmo": 0.35},
     # behind and a little above the player, HUD hidden
     "wide": {"slowmo": 0.35, "chase_active": 1, "chase_back": 220, "chase_up": 70, "viewsize": 120},
-    # ahead of the player, looking back at them
-    "front": {"slowmo": 0.35, "chase_active": 1, "chase_front": 1, "chase_back": 120, "chase_up": 16, "viewsize": 120},
 }
 
-# Tried and dropped: a high chase camera (it looks where the player looks, so the player leaves the
+# Tried and dropped: a camera ahead of the player looking back at them (chase_front: it reads as
+# the wrong way round), a high chase camera (it looks where the player looks, so the player leaves the
 # frame), chase_overhead (the floor), and Xonotic's demo camera (camera_enable): it moves only with
 # live mouse and key input, which a scripted render cannot give it.
 
 RESET = {"slowmo": 1, "chase_active": 0, "chase_front": 0, "chase_overhead": 0, "chase_back": 110, "chase_up": 36,
-         "camera_enable": 0, "camera_free": 0, "camera_look_player": 0, "viewsize": 100}
+         "camera_enable": 0, "camera_free": 0, "camera_look_player": 0, "camera_mouse_threshold": 0.5, "camera_speed_attenuation": 10, "viewsize": 100}
 
 
 def commands(style):
