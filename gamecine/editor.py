@@ -27,6 +27,15 @@ def duration(path):
     return float(out.strip() or 0)
 
 
+def video_format(path):
+    """(width, height, fps) of the first video stream."""
+    out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                   "stream=width,height,r_frame_rate", "-of", "csv=p=0", path]).decode()
+    w, h, rate = out.strip().splitlines()[0].split(",")
+    n, _, d = rate.partition("/")
+    return int(w), int(h), round(float(n) / float(d or 1), 3)
+
+
 def has_audio(path):
     out = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", path])
     return bool(out.strip())

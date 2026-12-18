@@ -2,6 +2,7 @@
 
   discover -> capture -> render -> direct -> edit -> export
 """
+import copy
 import json
 import os
 import shutil
@@ -9,7 +10,7 @@ import time
 
 from . import adapters, exports, music
 from .director import Director
-from .editor import Editor, duration, has_audio
+from .editor import Editor, duration, has_audio, video_format
 from .host import Host
 from .session import Session
 
@@ -111,6 +112,23 @@ class Pipeline:
             f"({100 * chosen / max(total, 1):.0f}%) in {sum(len(w) for w in merged.values())} windows")
         return merged
 
+    @staticmethod
+    def match_render(cfg, media):
+        """Edit at the size and frame rate the clips were rendered at, not whatever the config says now:
+        an edit-only rerun with other settings would otherwise scale every clip up (no new detail) and
+        hand the upscaler several times the pixels. Making it bigger is the AI upscale's job."""
+        clip = next((p for p, _, _ in media.values()), None)
+        if not clip:
+            return cfg
+        w, h, fps = video_format(clip)
+        R = cfg["render"]
+        if (int(R["width"]), int(R["height"]), float(R["fps"])) == (w, h, fps):
+            return cfg
+        log(f"edit at the rendered {w}x{h} {fps:g} fps (config says {R['width']}x{R['height']} {R['fps']} fps)")
+        cfg = copy.deepcopy(cfg)
+        cfg["render"].update(width=w, height=h, fps=int(fps) if fps == int(fps) else fps)
+        return cfg
+
     def edit(self, session):
         cfg, E = self.cfg, self.cfg["edit"]
         events = self.adapter.events(session)
@@ -132,6 +150,7 @@ class Pipeline:
                         new.append((st, mid))
                 tr.media = sorted(new)
         log(f"edit: {len(events)} events, {len(tracks)} cameras, {len(media)} clips")
+        cfg = self.match_render(cfg, media)
         rerank = None
         if cfg["director"]["ai"]["enabled"]:
             from . import ai_director

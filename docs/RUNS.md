@@ -17,6 +17,6 @@ Result: 560 events, 386 kills. Top fraggers: Blackie 135, Denjoyzer 109, para 68
 
 End to end at 720p30: about 1 h 55 min for 3 minutes of finished 1440p video.
 
-Lesson: an `--stage edit` rerun does not inherit the resolution the render was done at.
-Pass the same `--set render.width=1280 --set render.height=720 --set render.fps=30` (or check `defaults.json`) or the upscale
-runs on 4.5× as many pixels per second of video.
+Fixed since: the edit stage now probes the rendered clips and edits at their size and
+frame rate, whatever the config says (it logs when the two differ). A rerun of
+`--stage edit` on this session now edits at 720p30 and upscales to 1440p in about 38 min.

@@ -159,3 +159,18 @@ class DirectorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(__import__("shutil").which("ffmpeg"), "needs ffmpeg")
+class MatchRenderTest(unittest.TestCase):
+    def test_edit_follows_the_rendered_size_not_the_config(self):
+        import subprocess, tempfile
+        from gamecine.pipeline import Pipeline
+        with tempfile.TemporaryDirectory() as d:
+            clip = os.path.join(d, "c.mp4")
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=1", clip], check=True)
+            cfg = config.load(None, ["render.width=1920", "render.height=1080", "render.fps=60"])
+            out = Pipeline.match_render(cfg, {"c": (clip, 1.0, False)})
+            self.assertEqual((out["render"]["width"], out["render"]["height"], out["render"]["fps"]), (320, 180, 30))
+            self.assertEqual(cfg["render"]["width"], 1920)  # the caller's config is left alone
+            self.assertIs(Pipeline.match_render(out, {"c": (clip, 1.0, False)}), out)
