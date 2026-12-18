@@ -387,33 +387,44 @@ class Pipeline:
             tag = exports.shot_tag(n, s, session, cfg["game"])
             meta = exports.mp4_metadata(tag) if cfg["export"]["mp4_metadata"] else None
             shot_part.append(len(parts))
-            sl = slow_in.get(n)
-            if sl:  # the multi-kill in slow motion, inside the shot: normal speed up to it and after it
-                tg = sl["tag"]
-                d = 0.0
-                if sl["t_in"] - s.t_in > 0.5:
-                    path, d1 = ed.shot(n, replace(s, t_out=sl["t_in"]), meta, name=f"shot{n:02d}a")
-                    parts.append(path); d += d1
-                path, d2 = ed.replay(n, sl, s, label="SLOW MOTION", text=f"{s.following}: {tg['type'].replace('_', ' ').upper()}",
-                                     name=f"shot{n:02d}b", fade=False)
-                parts.append(path); d += d2
-                if s.t_out - sl["t_out"] > 0.5:
-                    path, d3 = ed.shot(n, replace(s, t_in=sl["t_out"]), None, name=f"shot{n:02d}c")
-                    parts.append(path); d += d3
-                log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}  "
-                    f"(slow motion {sl['t_in'] - s.t_in:.1f}-{sl['t_out'] - s.t_in:.1f} s: {tg['type']})")
-            else:
-                path, d = ed.shot(n, s, meta)
+            sl, rk = slow_in.get(n), rocket_after.get(n)
+            # the shot as pieces at normal speed, with the multi-kill slowed down inside it; a rocket cam goes
+            # right after the kill it shows, so the kill is seen first person and then again behind the rocket
+            pieces = [("shot", s.t_in, s.t_out)]
+            if sl:
+                pieces = [("shot", s.t_in, sl["t_in"]), ("slow", sl["t_in"], sl["t_out"]), ("shot", sl["t_out"], s.t_out)]
+            if rk:
+                k = rk["meta"]["kill"]
+                cut = min(s.t_out, k + float((cfg["director"].get("rocketcam") or {}).get("after_kill_seconds", 1.0)))
+                i = next((i for i, (kind, a, b) in enumerate(pieces) if a <= k <= b + 0.01), len(pieces) - 1)
+                kind, a, b = pieces[i]
+                if kind == "shot" and b - cut > 0.5:
+                    pieces[i:i + 1] = [("shot", a, cut), ("rocket", k, k), ("shot", cut, b)]
+                else:
+                    pieces.insert(i + 1, ("rocket", k, k))
+            pieces = [p for p in pieces if p[0] == "rocket" or p[2] - p[1] > 0.5]
+            d, letters, first = 0.0, "abcdefgh", True
+            for j, (kind, a, b) in enumerate(pieces):
+                name = f"shot{n:02d}" if len(pieces) == 1 else f"shot{n:02d}{letters[j]}"
+                if kind == "shot":
+                    path, dd = ed.shot(n, replace(s, t_in=a, t_out=b), meta if first else None, name=name)
+                    d += dd
+                elif kind == "slow":
+                    tg = sl["tag"]
+                    path, dd = ed.replay(n, sl, s, label="SLOW MOTION", text=f"{s.following}: {tg['type'].replace('_', ' ').upper()}",
+                                         name=name, fade=False)
+                    d += dd
+                else:
+                    m = rk["meta"]
+                    path, dd = ed.replay(n, rk, s, label="ROCKET CAM", text=f"{m.get('actor')} > {m.get('target')}", skip=0.1, name=name)
+                    log(f"  rocket{n:02d} {m.get('actor')} > {m.get('target')}  rocket flew {m.get('flight')} s  {dd:4.1f}s, "
+                        f"right after the kill at {m['kill'] - s.t_in:.1f} s")
                 parts.append(path)
-                log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}")
+                first = False
+            extra = f"  (slow motion {sl['t_in'] - s.t_in:.1f}-{sl['t_out'] - s.t_in:.1f} s: {sl['tag']['type']})" if sl else ""
+            log(f"  shot{n:02d} cam{s.camera} {s.following:<20} {d:5.1f}s score {s.score:4.1f}{extra}")
             tag["output"] = {"file": os.path.basename(path), "duration": round(d, 2)}
             tags.append(tag)
-            rk = rocket_after.get(n)
-            if rk:
-                m = rk["meta"]
-                path, rd = ed.replay(n, rk, s, label="ROCKET CAM", text=f"{m.get('actor')} > {m.get('target')}", skip=0.1, name=f"rocket{n:02d}")
-                parts.append(path)
-                log(f"  rocket{n:02d} {m.get('actor')} > {m.get('target')}  rocket flew {m.get('flight')} s  {rd:4.1f}s")
             r = replay_after.get(n)
             if r:
                 path, rd = ed.replay(n, r, s)

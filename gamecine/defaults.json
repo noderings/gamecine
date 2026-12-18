@@ -116,7 +116,8 @@
       "hold_video_seconds": 2.0,
       "behind": 120,
       "above": 22,
-      "shot_bonus": 8
+      "shot_bonus": 8,
+      "after_kill_seconds": 1.0
     }
   },
   "edit": {

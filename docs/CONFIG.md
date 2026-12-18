@@ -77,7 +77,7 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 | `slowmo.enabled` | true | show double and triple kills in slow motion, first person, inside their shot, once the local AI model confirms a kill can be seen in the frames |
 | `slowmo.shot_bonus` / `rocketcam.shot_bonus` | 15 / 8 | added to a candidate shot's score when it holds a rendered slow-motion multi-kill or rocket cam, so those moments reach the cut |
 | `slowmo.before_seconds` / `after_seconds` | 1.5 / 0.6 | slow motion starts this long before the first kill and ends this long after the last |
-| `rocketcam.enabled` | true | after a shot with a rocket kill, follow the rocket: the game renders the camera riding behind it from launch to impact, slowed down |
+| `rocketcam.enabled` | true | show a rocket kill again from behind the rocket: the shot plays the kill first person, cuts `after_kill_seconds` (1.0) after it to the game's render of the camera riding behind the rocket from launch to impact, slowed down, then the shot carries on |
 | `rocketcam.weapons` | ["rocket"] | weapons whose projectiles are followed |
 | `rocketcam.count` | 3 | rocket cams in the cut |
 | `rocketcam.scan_max` | 8 | rocket kills looked for in the demos (each demo is played once at speed to find them) |
