@@ -62,10 +62,15 @@ DarkPlaces has no ray tracing; this is its closest equivalent.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `target_seconds` | 90 | length of the cut, without intro and outro |
-| `pre_seconds` `post_seconds` | 5 4 | shown before and after each event |
-| `merge_gap_seconds` | 8 | one player's events closer than this are one shot, so a run of action stays on that player |
-| `min_shot_seconds` `max_shot_seconds` | 12 25 | shot length limits: long enough to follow what a player does |
+| `target_seconds` | 180 | length of the cut, without intro and outro |
+| `pre_seconds` `post_seconds` | 12 3 | shown before and after each event: a long lead-in, so a shot shows the fight before the kill |
+| `merge_gap_seconds` | 12 | one player's events closer than this are one shot, so a run of action stays on that player |
+| `min_shot_seconds` `max_shot_seconds` | 18 40 | shot length limits: long enough to follow what a player does |
+| `map_start_skip_seconds` | 15 | no shot starts in the first seconds of a map, while players are still spawning |
+| `death_tail_seconds` | 1.5 | when the followed player dies within `merge_gap_seconds` of their last kill, the shot runs on to the death plus this |
+| `rank_weights` | [3, 2, 1.5] | players are ranked by kills over the whole session; the shots of the 1st, 2nd and 3rd are scored this many times higher |
+| `rank_shares` | [0.4, 0.3, 0.2] | the part of `target_seconds` kept for the 1st, 2nd and 3rd player's best shots before the rest goes to the best shots left, so the top fragger leads without being the only player in the cut |
+| `order` | `"rank"` | `"rank"`: the top fragger's shots first, then the next player's, each in match order. `"match"`: match order |
 | `require_camera_on_actor` | true | only show a moment if a camera was on the player who made it |
 | `weights.<event type>` | see defaults | score per event type |
 | `weights.multikill_level` | 1 | extra per level (TRIPLE, RAGE, MASSACRE, ...) |

@@ -85,9 +85,14 @@ class Pipeline:
         r, ai = self.cfg["render"], self.cfg["director"]["ai"]
         spans = self.adapter.media_spans(session)
         media = {mid: (None, dur, True) for mid, (st, dur) in spans.items()}
-        cands = Director(self.cfg).candidates(self.adapter.events(session), self.adapter.cameras(session), media)
+        director = Director(self.cfg)
+        cands = director.candidates(self.adapter.events(session), self.adapter.cameras(session), media)
         k = max(int(r["window_candidates"]), int(ai["max_candidates"]) if ai["enabled"] else 0)
-        top = sorted(cands, key=lambda s: -s.score)[:k]
+        by_score = sorted(cands, key=lambda s: -s.score)
+        top = []
+        for rank, share in enumerate(self.cfg["director"].get("rank_shares") or []):  # the edit keeps these shares, so render for them
+            top += [s for s in by_score if director.rank.get(s.following) == rank][:max(1, round(k * share))]
+        top += [s for s in by_score if s not in top][:max(0, k - len(top))]
         pad, wins = float(r["window_pad"]), {}
         for s in top:
             wins.setdefault(s.media_id, []).append((max(0.0, s.src_in - pad), min(spans[s.media_id][1], s.src_out + pad)))

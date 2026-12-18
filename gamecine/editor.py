@@ -8,6 +8,7 @@ a music bed is mixed under the game sound, and chapters are written.
 import os
 import random
 import subprocess
+import unicodedata
 
 from . import events as ev
 
@@ -33,8 +34,10 @@ def has_audio(path):
 
 def printable(text):
     """Drop emoji and other pictographs: the overlay font has none and would draw boxes."""
-    out = "".join(ch for ch in text if not (0x1F000 <= ord(ch) <= 0x1FAFF or 0xFE00 <= ord(ch) <= 0xFE0F or ord(ch) == 0x200D))
-    return out.replace("  ", " ") if out != text else out
+    # symbols (So: ☢ ⚡ ⚛ ❈ ...) and private-use glyphs too: game names use them and the font has none
+    out = "".join(ch for ch in text if not (0x1F000 <= ord(ch) <= 0x1FAFF or 0xFE00 <= ord(ch) <= 0xFE0F or ord(ch) == 0x200D
+                                            or unicodedata.category(ch) in ("So", "Co")))
+    return " ".join(out.split()) if out != text else out
 
 
 def _font():

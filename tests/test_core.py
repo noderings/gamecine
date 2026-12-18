@@ -87,7 +87,7 @@ class DirectorTest(unittest.TestCase):
         self.assertEqual(score_event(evs[5], w), 4)
 
     def test_plan_uses_camera_on_actor(self):
-        cfg = config.load(None, [])
+        cfg = config.load(None, ["director.order=\"match\""])
         evs = feed.parse(LOG)
         tr = CameraTrack(1, "action", follows=[(feed.clock("[20:00:31]"), "Alice"), (feed.clock("[20:00:55]"), "Dave")],
                          media=[(feed.clock("[20:00:00]"), "m1")])
@@ -103,6 +103,51 @@ class DirectorTest(unittest.TestCase):
         switch = feed.clock("[20:00:55]")
         for s in shots:
             self.assertFalse(s.t_in < switch < s.t_out, (s.following, s.t_in, s.t_out))
+
+    def _duel(self):
+        # Top: 4 kills, then dies at 134. Low: 1 kill at 300, dies at 305.
+        K = lambda t, a, b: ev.Event(t=t, type=ev.KILL, actor=a, target=b)
+        evs = [K(100, "Top", "X"), K(104, "Top", "Y"), K(108, "Top", "Z"), K(130, "Top", "X"), K(134, "Y", "Top"),
+               K(300, "Low", "X"), K(305, "Y", "Low")]
+        tracks = [CameraTrack(1, "leader", follows=[(0, "Top")], media=[(0, "m1")]),
+                  CameraTrack(2, "second", follows=[(0, "Low")], media=[(0, "m2")])]
+        media = {"m1": ("m1.mp4", 600.0, True), "m2": ("m2.mp4", 600.0, True)}
+        return evs, tracks, media
+
+    def test_shot_leads_in_and_runs_to_the_death(self):
+        cfg = config.load(None, [])
+        evs, tracks, media = self._duel()
+        shots = Director(cfg).plan(evs, tracks, media)
+        top = [s for s in shots if s.following == "Top"]
+        self.assertTrue(top)
+        s = top[-1]
+        self.assertGreaterEqual(s.t_out, 134)                      # still on them when they go down
+        self.assertLessEqual(s.duration, cfg["director"]["max_shot_seconds"])
+        low = [s for s in shots if s.following == "Low"][0]
+        self.assertLessEqual(low.t_in, 300 - 10)                   # long lead-in before the kill
+        self.assertGreaterEqual(low.t_out, 305)
+
+    def test_rank_order_puts_top_fragger_first(self):
+        cfg = config.load(None, ["director.order=\"rank\""])
+        evs, tracks, media = self._duel()
+        shots = Director(cfg).plan(evs, tracks, media)
+        self.assertEqual(shots[0].following, "Top")
+        self.assertEqual(shots[-1].following, "Low")
+        d = Director(cfg)
+        d.candidates(evs, tracks, media)
+        self.assertEqual(d.rank, {"Top": 0, "Y": 1, "Low": 2})
+
+    def test_rank_shares_keep_other_players_in(self):
+        # Top has far more shots, but Low still gets the share kept for third place
+        cfg = config.load(None, ["director.target_seconds=60"])
+        K = lambda t, a, b: ev.Event(t=t, type=ev.KILL, actor=a, target=b)
+        evs = [K(100 + 60 * i + j, "Top", "X") for i in range(6) for j in (0, 2, 4)] + [K(800, "Y", "Q"), K(801, "Y", "Q"), K(900, "Low", "X")]
+        tracks = [CameraTrack(1, "leader", follows=[(0, "Top")], media=[(0, "m1")]),
+                  CameraTrack(2, "second", follows=[(0, "Low")], media=[(0, "m2")])]
+        media = {"m1": ("m1.mp4", 1200.0, True), "m2": ("m2.mp4", 1200.0, True)}
+        shots = Director(cfg).plan(evs, tracks, media)
+        self.assertEqual(shots[0].following, "Top")
+        self.assertIn("Low", {s.following for s in shots})
 
     def test_follow_span_and_new_map(self):
         tr = CameraTrack(1, "action", follows=[(10, "A"), (20, "A"), (30, "B"), (50, None), (55, "B")])
